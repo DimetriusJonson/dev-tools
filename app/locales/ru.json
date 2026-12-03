@@ -80,6 +80,7 @@
     "rest_client_cookie_value_placeholder": "Значение Cookie",
 
     "rest_client_curl_import_title": "Импорт команды cURL из буфера обмена.",
+    "rest_client_import_invalid": "В буфере обмена нет корректной команды cURL",
 
     "rest_client_project_select_label": "Проект",
     "rest_client_project_not_selected": "Не выбран",

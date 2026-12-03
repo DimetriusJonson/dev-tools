@@ -1,18 +1,19 @@
-use std::collections::HashMap;
-
 use http::Method;
 use leptos::{prelude::*, task::spawn_local};
-use url::Url;
 
-use crate::common::curl_parser::parsed_request::ParsedRequest;
+use crate::common::curl_parser::{
+    parsed_request::{CurlBodyType, ParsedRequest},
+    parser::parse_curl_cmd,
+};
 use crate::domain::rest_client::model::request_body_kind::RequestBodyKind;
+use crate::domain::rest_client::model::request_body_multipart::stored_file_rows_json;
 use crate::domain::rest_client::model::rest_client_context::RestClientContext;
 use crate::domain::rest_client::util::request_store::{
     RequestFieldKind, generate_request_id, set_stored_requests_ids, set_stored_value,
 };
 use crate::i18n::*;
 use crate::{
-    common::{curl_parser::parser::parse_curl_cmd, ui_utils::paste_from_clipboard},
+    common::ui_utils::paste_from_clipboard,
     components::layout::message_banner::{Messages, show_error},
     domain::rest_client::model::request_info::RequestInfo,
 };
@@ -24,112 +25,20 @@ pub fn RestClientCUrlButton(
 ) -> impl IntoView {
     let messages = use_context::<Messages>().expect("Cant get messages context!");
     let i18n = use_i18n();
+    let rc_context = use_context::<RestClientContext>().expect("Failed get rc_context");
 
     let on_import_c_url = move |_| {
-        let rc_context = use_context::<RestClientContext>().expect("Failed get rc_context");
+        let rc_context = rc_context.clone();
         spawn_local(async move {
-            if let Some(curl_cmd) = paste_from_clipboard().await {
-                match parse_curl_cmd(&curl_cmd) {
-                    Ok(parsed_request) => {
-                        let url = match parse_curl_url(&parsed_request) {
-                            Ok(url) => url,
-                            Err(err) => {
-                                show_error(format!("Error: {}", err), messages);
-                                return;
-                            }
-                        };
+            let Some(curl_cmd) = paste_from_clipboard().await else {
+                return;
+            };
+            let Some(parsed_request) = parse_curl_cmd(&curl_cmd) else {
+                show_error(t_string!(i18n, rest_client_import_invalid).to_owned(), messages);
+                return;
+            };
 
-                        let request = RequestInfo::new(
-                            generate_request_id(rc_context.project.read_only()),
-                            rc_context.project_id(),
-                            url.to_owned(),
-                            "".to_owned(),
-                            parsed_request.method().to_owned().unwrap_or(Method::GET).to_string(),
-                        );
-
-                        set_requests.write().push(RwSignal::new(request.clone()));
-
-                        rc_context.request.set(request.clone());
-                        set_stored_requests_ids(
-                            rc_context.project.read_only(),
-                            &requests.read_untracked(),
-                        );
-
-                        set_stored_value(
-                            rc_context.project.read_only(),
-                            request.id(),
-                            RequestFieldKind::Url,
-                            &url,
-                        );
-
-                        set_stored_value(
-                            rc_context.project.read_only(),
-                            request.id(),
-                            RequestFieldKind::Method,
-                            request.method(),
-                        );
-
-                        let content_type = parsed_request
-                            .headers()
-                            .iter()
-                            .find(|h| h.0.as_str().to_lowercase() == "content-type")
-                            .map(|h| h.1.to_str().ok())
-                            .unwrap_or(None);
-
-                        if let Some(content_type) = content_type
-                            && content_type.to_lowercase() == "application/x-www-form-urlencoded"
-                        {
-                            if let Ok(map) = serde_urlencoded::from_str::<HashMap<String, String>>(
-                                &parsed_request.body().join("\n"),
-                            ) && let Ok(json) = serde_json::to_string(
-                                &map.into_iter().collect::<Vec<(String, String)>>(),
-                            ) {
-                                set_stored_value(
-                                    rc_context.project.read_only(),
-                                    request.id(),
-                                    RequestFieldKind::BodyFormencoded,
-                                    &json,
-                                );
-                                set_stored_value(
-                                    rc_context.project.read_only(),
-                                    request.id(),
-                                    RequestFieldKind::BodyType,
-                                    "formencoded",
-                                );
-                            }
-                        } else {
-                            set_stored_value(
-                                rc_context.project.read_only(),
-                                request.id(),
-                                RequestFieldKind::Body,
-                                &parsed_request.body().join("\n"),
-                            );
-                            let body_type = RequestBodyKind::from_content_type(
-                                content_type.unwrap_or_default(),
-                            );
-                            set_stored_value(
-                                rc_context.project.read_only(),
-                                request.id(),
-                                RequestFieldKind::BodyType,
-                                &body_type.to_string(),
-                            );
-                        }
-
-                        set_stored_value(
-                            rc_context.project.read_only(),
-                            request.id(),
-                            RequestFieldKind::Headers,
-                            &parsed_request
-                                .headers()
-                                .iter()
-                                .map(|h| format!("{}:{}", h.0, h.1.to_str().unwrap_or("")))
-                                .collect::<Vec<String>>()
-                                .join("\n"),
-                        );
-                    }
-                    Err(err) => show_error(format!("Error: {}", err), messages),
-                }
-            }
+            import_parsed_request(&parsed_request, &rc_context, &requests, &set_requests);
         })
     };
 
@@ -157,27 +66,99 @@ pub fn RestClientCUrlButton(
     }
 }
 
-fn parse_curl_url(parsed_request: &ParsedRequest) -> Result<String, String> {
-    if !parsed_request.body_urlencode().is_empty()
-        && let Ok(map) =
-            serde_urlencoded::from_str::<HashMap<String, String>>(parsed_request.body_urlencode())
-        && !map.is_empty()
-    {
-        match serde_urlencoded::to_string(&map) {
-            Ok(encoded_query) => match Url::parse(parsed_request.url()) {
-                Ok(mut url) => {
-                    url.set_query(Some(&encoded_query));
-                    return Ok(url.to_string());
-                }
-                Err(err) => {
-                    return Err(err.to_string());
-                }
-            },
-            Err(err) => {
-                return Err(err.to_string());
+/// The parser keeps the URL exactly as the command spells it; the old panel expects a
+/// scheme, so a scheme-less host gets `http://` like the rest of the page does.
+fn normalized_url(url: &str) -> String {
+    let trimmed = url.trim();
+    if trimmed.contains("://") { trimmed.to_owned() } else { format!("http://{}", trimmed) }
+}
+
+fn import_parsed_request(
+    parsed_request: &ParsedRequest,
+    rc_context: &RestClientContext,
+    requests: &ReadSignal<Vec<RwSignal<RequestInfo>>>,
+    set_requests: &WriteSignal<Vec<RwSignal<RequestInfo>>>,
+) {
+    let url = normalized_url(&parsed_request.url);
+    let request = RequestInfo::new(
+        generate_request_id(rc_context.project.read_only()),
+        rc_context.project_id(),
+        url.clone(),
+        "".to_owned(),
+        parsed_request.method.parse::<Method>().unwrap_or(Method::GET).to_string(),
+    );
+
+    // Everything the panel needs is written before the request is selected, because
+    // selecting it makes the panel read the store.
+    let project = rc_context.project.read_only();
+
+    set_stored_value(project, request.id(), RequestFieldKind::Url, &url);
+    set_stored_value(project, request.id(), RequestFieldKind::Method, request.method());
+    set_stored_value(
+        project,
+        request.id(),
+        RequestFieldKind::Headers,
+        &parsed_request
+            .headers
+            .iter()
+            .map(|(name, value)| format!("{}:{}", name, value))
+            .collect::<Vec<String>>()
+            .join("\n"),
+    );
+
+    match parsed_request.body_type {
+        CurlBodyType::Multipart => {
+            // A file part only kept its name and filename: the browser cannot read the
+            // local path of the imported command, so the row is stored without bytes and
+            // the panel asks for the file again.
+            let fields = serde_json::to_string(&parsed_request.multipart).unwrap_or_default();
+            let files = stored_file_rows_json(
+                &parsed_request
+                    .files
+                    .iter()
+                    .map(|file| (file.name.clone(), file.filename.clone()))
+                    .collect::<Vec<(String, String)>>(),
+            );
+            set_stored_value(project, request.id(), RequestFieldKind::BodyMultipart, &fields);
+            if let Ok(files) = files {
+                set_stored_value(project, request.id(), RequestFieldKind::MultipartFiles, &files);
             }
-        };
+            set_stored_value(project, request.id(), RequestFieldKind::Body, "");
+            set_stored_value(
+                project,
+                request.id(),
+                RequestFieldKind::BodyType,
+                &RequestBodyKind::Multipart.to_string(),
+            );
+        }
+        CurlBodyType::Form => {
+            let form = serde_json::to_string(&parsed_request.form).unwrap_or_default();
+            set_stored_value(project, request.id(), RequestFieldKind::BodyFormencoded, &form);
+            set_stored_value(project, request.id(), RequestFieldKind::Body, "");
+            set_stored_value(
+                project,
+                request.id(),
+                RequestFieldKind::BodyType,
+                &RequestBodyKind::Formencoded.to_string(),
+            );
+        }
+        body_type => {
+            set_stored_value(project, request.id(), RequestFieldKind::Body, &parsed_request.body);
+            set_stored_value(
+                project,
+                request.id(),
+                RequestFieldKind::BodyType,
+                &match body_type {
+                    CurlBodyType::Json => RequestBodyKind::Json,
+                    CurlBodyType::Xml => RequestBodyKind::Xml,
+                    _ => RequestBodyKind::Text,
+                }
+                .to_string(),
+            );
+        }
     }
 
-    Ok(parsed_request.url().to_owned())
+    set_requests.write().push(RwSignal::new(request.clone()));
+    set_stored_requests_ids(project, &requests.read_untracked());
+    rc_context.request.set(request);
 }

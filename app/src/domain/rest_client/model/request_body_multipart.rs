@@ -230,6 +230,20 @@ struct StoredFileRow {
     filename: String,
 }
 
+/// JSON the store keeps for file rows, built from plain part-name/filename pairs; the
+/// cURL import has nothing but those two values.
+pub fn stored_file_rows_json(rows: &[(String, String)]) -> Result<String, String> {
+    let rows: Vec<StoredFileRow> = rows
+        .iter()
+        .map(|(name, filename)| StoredFileRow {
+            name: name.to_owned(),
+            filename: filename.to_owned(),
+        })
+        .collect();
+
+    serde_json::to_string(&rows).map_err(|err| err.to_string())
+}
+
 impl RequestFileRows {
     pub fn new() -> Self {
         Self { inner: Vec::new() }

@@ -80,6 +80,7 @@
     "rest_client_cookie_name_placeholder": "Cookie name",
     "rest_client_cookie_value_placeholder": "Cookie value",
     "rest_client_curl_import_title": "Import cURL command from clipboard.",
+    "rest_client_import_invalid": "The clipboard does not contain a valid cURL command",
     "rest_client_project_select_label": "Project",
     "rest_client_project_not_selected": "Not selected",
 

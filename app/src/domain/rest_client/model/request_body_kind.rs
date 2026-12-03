@@ -20,21 +20,6 @@ impl RequestBodyKind {
             RequestBodyKind::Multipart => "multipart/form-data",
         }
     }
-
-    pub fn from_content_type(content_type: &str) -> Self {
-        match content_type.to_lowercase().trim() {
-            "text/plain" => RequestBodyKind::Text,
-            "application/xml" => RequestBodyKind::Xml,
-            "application/x-www-form-urlencoded" => RequestBodyKind::Formencoded,
-            _ => {
-                if content_type.to_lowercase().starts_with("multipart/form-data") {
-                    RequestBodyKind::Text
-                } else {
-                    RequestBodyKind::Json
-                }
-            }
-        }
-    }
 }
 
 impl Display for RequestBodyKind {
