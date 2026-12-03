@@ -153,6 +153,7 @@ pub fn RequestBodyFilesPanel(params: ReadSignal<RequestParams>) -> impl IntoView
                     let id = row.id().to_owned();
                     let name = row.name();
                     let filename = row.filename();
+                    let path = row.path();
                     let loaded = row.loaded();
 
                     let on_name_input = {
@@ -209,7 +210,12 @@ pub fn RequestBodyFilesPanel(params: ReadSignal<RequestParams>) -> impl IntoView
                                     if !name.get().trim().is_empty() && !loaded.get() {
                                         t_display!(i18n, rest_client_multipart_file_missing, name = name.get()).to_string()
                                     } else {
-                                        t_string!(i18n, rest_client_multipart_pick_title).to_owned()
+                                        let path = path.get();
+                                        if path.is_empty() {
+                                            t_string!(i18n, rest_client_multipart_pick_title).to_owned()
+                                        } else {
+                                            path
+                                        }
                                     }
                                 }
                             >

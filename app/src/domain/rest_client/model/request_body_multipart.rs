@@ -154,6 +154,10 @@ pub struct RequestFileRow {
     id: String,
     name: RwSignal<String>,
     filename: RwSignal<String>,
+    /// Local path of an imported `-F name=@path` part. The browser cannot read a picked
+    /// file's path, so a picked row leaves it empty and the cURL export falls back to
+    /// the filename.
+    path: RwSignal<String>,
     bytes: RwSignal<Vec<u8>>,
     loaded: RwSignal<bool>,
 }
@@ -164,18 +168,20 @@ impl RequestFileRow {
             id: Uuid::new_v4().to_string(),
             name: RwSignal::new(name),
             filename: RwSignal::new(filename),
+            path: RwSignal::new(String::new()),
             bytes: RwSignal::new(bytes),
             loaded: RwSignal::new(true),
         }
     }
 
-    /// A row read back from the store: it kept its name and filename, but the picked
-    /// bytes only ever live in memory, so it counts as not loaded.
-    pub fn restored(name: String, filename: String) -> Self {
+    /// A row read back from the store: it kept its name, filename and imported path,
+    /// but the picked bytes only ever live in memory, so it counts as not loaded.
+    pub fn restored(name: String, filename: String, path: String) -> Self {
         Self {
             id: Uuid::new_v4().to_string(),
             name: RwSignal::new(name),
             filename: RwSignal::new(filename),
+            path: RwSignal::new(path),
             bytes: RwSignal::new(Vec::new()),
             loaded: RwSignal::new(false),
         }
@@ -201,6 +207,10 @@ impl RequestFileRow {
         self.filename.write_only()
     }
 
+    pub fn path(&self) -> ReadSignal<String> {
+        self.path.read_only()
+    }
+
     pub fn set_bytes(&self) -> WriteSignal<Vec<u8>> {
         self.bytes.write_only()
     }
@@ -211,9 +221,11 @@ impl RequestFileRow {
     }
 
     /// Replaces the picked file of this row; the caller writes through the outer
-    /// collection so the row is stored again.
+    /// collection so the row is stored again. A freshly picked file replaces an imported
+    /// path, because the new pick is what will be sent.
     pub fn set_file(&self, filename: String, bytes: Vec<u8>) {
         self.set_filename().set(filename);
+        self.path.set(String::new());
         self.set_bytes().set(bytes);
         self.loaded.set(true);
     }
@@ -228,16 +240,20 @@ pub struct RequestFileRows {
 struct StoredFileRow {
     name: String,
     filename: String,
+    /// Path of an imported file part; empty for a row picked in the browser.
+    #[serde(default)]
+    path: String,
 }
 
-/// JSON the store keeps for file rows, built from plain part-name/filename pairs; the
-/// cURL import has nothing but those two values.
-pub fn stored_file_rows_json(rows: &[(String, String)]) -> Result<String, String> {
+/// JSON the store keeps for file rows, built from plain part-name, filename and path
+/// triples; the cURL import has nothing else to keep.
+pub fn stored_file_rows_json(rows: &[(String, String, String)]) -> Result<String, String> {
     let rows: Vec<StoredFileRow> = rows
         .iter()
-        .map(|(name, filename)| StoredFileRow {
+        .map(|(name, filename, path)| StoredFileRow {
             name: name.to_owned(),
             filename: filename.to_owned(),
+            path: path.to_owned(),
         })
         .collect();
 
@@ -283,7 +299,7 @@ impl RequestFileRows {
         let mut result = RequestFileRows::new();
         if let Ok(rows) = serde_json::from_str::<Vec<StoredFileRow>>(&stored_value) {
             for row in rows {
-                result.push(RequestFileRow::restored(row.name, row.filename));
+                result.push(RequestFileRow::restored(row.name, row.filename, row.path));
             }
         }
         result
@@ -295,6 +311,7 @@ impl RequestFileRows {
             .map(|row| StoredFileRow {
                 name: row.name.get_untracked(),
                 filename: row.filename.get_untracked(),
+                path: row.path.get_untracked(),
             })
             .collect();
 

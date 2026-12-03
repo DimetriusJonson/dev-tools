@@ -1,5 +1,4 @@
 use std::{
-    collections::HashMap,
     fmt::Display,
     slice::{Iter, IterMut},
 };
@@ -16,6 +15,43 @@ use crate::{
 };
 
 type KeyValueVector = Vec<(String, String)>;
+
+/// `application/x-www-form-urlencoded` of `rows`, in table order and with duplicates
+/// kept, like the reference's `URLSearchParams`: a space becomes `+` and only
+/// alphanumerics and `*-._` stay as they are. A row without a name is dropped.
+pub fn encode_form_rows(rows: &[(String, String)]) -> String {
+    let mut encoded = String::new();
+
+    for (name, value) in rows {
+        if name.trim().is_empty() {
+            continue;
+        }
+        if !encoded.is_empty() {
+            encoded.push('&');
+        }
+        encoded.push_str(&encode_form_component(name));
+        encoded.push('=');
+        encoded.push_str(&encode_form_component(value));
+    }
+
+    encoded
+}
+
+fn encode_form_component(value: &str) -> String {
+    let mut encoded = String::with_capacity(value.len());
+
+    for byte in value.as_bytes() {
+        match byte {
+            b' ' => encoded.push('+'),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'*' | b'-' | b'.' | b'_' => {
+                encoded.push(*byte as char);
+            }
+            _ => encoded.push_str(&format!("%{:02X}", byte)),
+        }
+    }
+
+    encoded
+}
 
 #[derive(Clone, Debug)]
 pub struct RequestBodyFormValue {
@@ -103,11 +139,13 @@ impl RequestBodyFormValues {
         result
     }
 
+    /// The body of the `Form-encode` tab, encoded the way the reference does it with
+    /// `URLSearchParams`: table order, duplicates kept, a space as `+`.
     pub fn to_urlencoded_string(&self) -> Result<String, serde_urlencoded::ser::Error> {
-        let map: HashMap<String, String> =
+        let rows: Vec<(String, String)> =
             self.iter().map(|fv| (fv.name.get_untracked(), fv.value.get_untracked())).collect();
 
-        serde_urlencoded::to_string(&map)
+        Ok(encode_form_rows(&rows))
     }
 
     pub fn to_json(&self) -> Result<String, String> {

@@ -108,16 +108,17 @@ fn import_parsed_request(
 
     match parsed_request.body_type {
         CurlBodyType::Multipart => {
-            // A file part only kept its name and filename: the browser cannot read the
-            // local path of the imported command, so the row is stored without bytes and
-            // the panel asks for the file again.
+            // A file part keeps its part name, filename and the path of the imported
+            // command: the browser cannot read that path, so the row still has no bytes
+            // and the panel asks for the file again, while the cURL export can reuse the
+            // path the user typed.
             let fields = serde_json::to_string(&parsed_request.multipart).unwrap_or_default();
             let files = stored_file_rows_json(
                 &parsed_request
                     .files
                     .iter()
-                    .map(|file| (file.name.clone(), file.filename.clone()))
-                    .collect::<Vec<(String, String)>>(),
+                    .map(|file| (file.name.clone(), file.filename.clone(), file.path.clone()))
+                    .collect::<Vec<(String, String, String)>>(),
             );
             set_stored_value(project, request.id(), RequestFieldKind::BodyMultipart, &fields);
             if let Ok(files) = files {
