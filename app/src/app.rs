@@ -1,6 +1,7 @@
+use crate::common::theme::ThemeStore;
 use crate::domain::rest_client::rest_client_page::RestClientPage;
-use crate::domain::wsdl::page::WsdlPage;
 use crate::domain::share_file::ShareStorage;
+use crate::domain::wsdl::page::WsdlPage;
 use crate::i18n::*;
 use leptos::prelude::*;
 use leptos_meta::{Meta, Stylesheet, Title, provide_meta_context};
@@ -25,6 +26,8 @@ pub fn App() -> impl IntoView {
 
     let share_storage = ShareStorage::new();
     provide_context(share_storage);
+
+    provide_context(ThemeStore::new());
 
     view! {
         <I18nContextProvider>

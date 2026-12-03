@@ -211,5 +211,10 @@
     "wsdl_binary_response": "Эндпоинт вернул файл «{{ name }}» вместо текстового ответа.",
     "wsdl_no_response": "Выполните запрос, чтобы увидеть ответ",
     "wsdl_no_url_error": "Выберите адрес SOAP перед выполнением запроса",
-    "wsdl_empty_body_error": "Перед выполнением запроса заполните тело"
+    "wsdl_empty_body_error": "Перед выполнением запроса заполните тело",
+
+    "theme_switch_title": "Переключить тему",
+    "theme_mode_system_label": "Тема: системная",
+    "theme_mode_dark_label": "Тема: тёмная",
+    "theme_mode_light_label": "Тема: светлая"
 }

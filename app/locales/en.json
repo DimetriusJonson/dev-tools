@@ -212,5 +212,10 @@
     "wsdl_binary_response": "The endpoint returned a file (“{{ name }}”) instead of a text answer.",
     "wsdl_no_response": "Execute the request to see the response",
     "wsdl_no_url_error": "Choose the SOAP endpoint before executing the request",
-    "wsdl_empty_body_error": "Enter the request body before executing the request"
+    "wsdl_empty_body_error": "Enter the request body before executing the request",
+
+    "theme_switch_title": "Switch theme",
+    "theme_mode_system_label": "Theme: system",
+    "theme_mode_dark_label": "Theme: dark",
+    "theme_mode_light_label": "Theme: light"
 }

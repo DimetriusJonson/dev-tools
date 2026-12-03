@@ -10,9 +10,27 @@ import { search } from '@codemirror/search'
 
 const themeCompartment = new Compartment();
 
+const editorViews = new Set();
+
+// The theme switch mirrors the resolved theme into the `dark` class of <html>.
 function getSystemTheme() {
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? vsCodeDark : vsCodeLight;
+    return document.documentElement.classList.contains('dark') ? vsCodeDark : vsCodeLight;
 }
+
+function refreshEditorsTheme() {
+    for (const editorView of editorViews) {
+        try {
+            editorView.dispatch({ effects: themeCompartment.reconfigure(getSystemTheme()) });
+        } catch {
+            editorViews.delete(editorView);
+        }
+    }
+}
+
+new MutationObserver(refreshEditorsTheme).observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['class', 'data-theme']
+});
 
 function getBaseExtensions(onDocChange, readOnly, placeholderText) {
     let extensions = [
@@ -58,10 +76,13 @@ window.initCodeEditor = (elementId, initialValue, lang, readOnly, placeholderTex
         extensions: extensions
     })
 
-    return new EditorView({
+    const editorView = new EditorView({
         state: startState,
         parent: parentElement
     });
+    editorViews.add(editorView);
+
+    return editorView;
 };
 
 window.setCodeEditorValue = (editorView, newValue) => {

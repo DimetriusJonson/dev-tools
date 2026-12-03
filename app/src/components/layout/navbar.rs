@@ -1,5 +1,8 @@
-use crate::{common::ui_utils::is_dev_tools_site, components::layout::language_selector::LanguageSelector};
 use crate::i18n::*;
+use crate::{
+    common::ui_utils::is_dev_tools_site, components::layout::language_selector::LanguageSelector,
+    components::layout::theme_switch::ThemeSwitch,
+};
 use leptos::prelude::*;
 use leptos_router::hooks::use_location;
 
@@ -47,6 +50,7 @@ pub fn Navbar() -> impl IntoView {
                                 color=move || ButtonLinkColor::Brown />
                         </Show>
                         <LanguageSelector />
+                        <ThemeSwitch />
                     </div>
 
                 </div>

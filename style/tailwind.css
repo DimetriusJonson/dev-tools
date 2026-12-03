@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* The theme is a class on <html>, set by the theme switch, not the OS setting. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
   --color-mygray: rgb(48, 49, 54);
   --color-primary: hsl(39deg 90% 52%);
@@ -23,7 +26,7 @@ code.hljs {
   padding: 3px 5px
 }
 
-@media (prefers-color-scheme: light) {
+html:not(.dark) {
   .hljs {
     color: #24292e;
     background: #fff
@@ -117,7 +120,7 @@ code.hljs {
   }
 }
 
-@media (prefers-color-scheme: dark) {
+html.dark {
   .hljs {
     color: #c9d1d9;
     background: #0d1117

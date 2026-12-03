@@ -19,6 +19,23 @@ use leptos::{
 
 use crate::common::{app_error::AppError, app_state::AppState};
 
+/// Applies the stored theme before the first paint, so the loading shell and the
+/// app never flash the opposite palette. Mirrors `app::common::theme`.
+const THEME_SCRIPT: &str = r#"
+(function () {
+    var dark = true;
+    try {
+        var mode = localStorage.getItem("devtools.theme") || "system";
+        dark = mode === "dark" || (mode === "system"
+            && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    } catch (e) {
+        dark = true;
+    }
+    document.documentElement.classList.toggle("dark", dark);
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+})();
+"#;
+
 fn shell(options: LeptosOptions) -> impl IntoView {
     view! {
         <!DOCTYPE html>
@@ -28,6 +45,7 @@ fn shell(options: LeptosOptions) -> impl IntoView {
                 <meta name="viewport" content="width=device-width, initial-scale=1"/>
                 <AutoReload options=options.clone() />
                 <HydrationScripts options/>
+                <script inner_html=THEME_SCRIPT.to_owned()></script>
                 <link rel="manifest" href="/manifest.json"/>
                 <link rel="stylesheet" href="/pkg/dev_tools.css"/>
 

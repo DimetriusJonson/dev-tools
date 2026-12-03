@@ -1,4 +1,5 @@
 pub mod local_store;
+pub mod theme;
 pub mod ui_utils;
 pub mod xml_processor;
 pub mod text_comparator;
