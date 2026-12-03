@@ -2,24 +2,34 @@ use leptos::prelude::*;
 
 pub type SelectOption = (Option<String>, String);
 
+/// The size of the text a select shows; every select is small on a phone, and only the
+/// desktop size varies: the project pickers read as labels, so they keep `text-sm`.
+#[derive(Default, Clone, Copy)]
+pub enum SelectTextSize {
+    #[default]
+    Base,
+    Sm,
+}
+
 #[component]
 pub fn SelectInput(
     name: String,
     value: ReadSignal<String>,
     set_value: WriteSignal<String>,
     #[prop(optional)] class_name: String,
+    #[prop(optional)] text_size: SelectTextSize,
     label: impl Fn() -> String + Send + Sync + 'static,
     #[prop(optional)] title: Option<Box<dyn Fn() -> String + Send + Sync + 'static>>,
     not_selected_text: impl Fn() -> String + Send + Sync + 'static,
     options: impl Fn() -> Vec<SelectOption> + Send + Sync + 'static,
-    #[prop(into)] on_change: Callback<String>
+    #[prop(into)] on_change: Callback<String>,
 ) -> impl IntoView {
     let label_memo = Memo::new(move |_| label());
     let title_memo = Memo::new(move |_| match &title {
         Some(title) => title(),
         None => "".to_owned(),
     });
-    
+
     let options_memo = Memo::new(move |_| {
         let mut final_options = Vec::new();
         if !not_selected_text().is_empty() {
@@ -29,12 +39,17 @@ pub fn SelectInput(
         final_options
     });
 
+    let text_classes = match text_size {
+        SelectTextSize::Base => "text-xs md:text-base",
+        SelectTextSize::Sm => "text-xs md:text-sm",
+    };
+
     view! {
         <select aria-label=label_memo
             id = {name.to_owned()}
             class={format!("border rounded-lg p-2
         focus:outline-4
-        h-8 md:h-10 text-xs md:text-base
+        h-8 md:h-10 {text_classes}
 
         transition-[background-color,border-color,box-shadow,color]
         duration-294
@@ -77,7 +92,7 @@ pub fn SelectInput(
         >
           {move ||  {
                 options_memo.get().into_iter()
-                .map(|option| view! { 
+                .map(|option| view! {
                     <option class="dark:bg-dark-bg" value={option.0.to_owned()} selected={move || option.0 == Some(value.get())}>{option.1}</option>
                 }).collect::<Vec<_>>()
             }}

@@ -53,13 +53,77 @@ pub async fn indexed_db_delete_key(store_name: &str, id: &str) -> Result<()> {
     Ok(delete_key(&database, store_name, id).await?)
 }
 
+/// Stores a whole JSON object under `id`, replacing whatever was there.
+pub async fn indexed_db_save_object(store_name: &str, id: &str, value: &Value) -> Result<()> {
+    let database = init_db().await?;
+    let transaction = database.transaction(&[store_name], TransactionMode::ReadWrite)?;
+
+    let store = transaction.store(store_name)?;
+    // A JSON value always converts to a JS object, so the conversion cannot fail.
+    let object = serde_wasm_bindgen::to_value(value).unwrap();
+    store.put(&object, Some(&id.into())).await?;
+    transaction.done().await?;
+
+    Ok(())
+}
+
+/// Every object of a store, in key order. The caller sorts them the way the list is
+/// shown, because IndexedDB orders by key and not by insertion.
+pub async fn indexed_db_get_objects(store_name: &str) -> Result<Vec<Value>> {
+    let database = init_db().await?;
+    let transaction = database.transaction(&[store_name], TransactionMode::ReadOnly)?;
+
+    let store = transaction.store(store_name)?;
+    let mut values = Vec::new();
+    for value in store.get_all(None, None).await? {
+        if let Some(value) = serde_wasm_bindgen::from_value::<Option<Value>>(value).unwrap() {
+            values.push(value);
+        }
+    }
+    transaction.done().await?;
+
+    Ok(values)
+}
+
+/// Replaces several objects in one transaction, so a tree is never half-written.
+pub async fn indexed_db_save_objects(store_name: &str, items: &[(String, Value)]) -> Result<()> {
+    let database = init_db().await?;
+    let transaction = database.transaction(&[store_name], TransactionMode::ReadWrite)?;
+
+    let store = transaction.store(store_name)?;
+    for (id, value) in items {
+        let object = serde_wasm_bindgen::to_value(value).unwrap();
+        store.put(&object, Some(&id.into())).await?;
+    }
+    transaction.done().await?;
+
+    Ok(())
+}
+
+/// Deletes several keys in one transaction.
+pub async fn indexed_db_delete_keys(store_name: &str, ids: &[&str]) -> Result<()> {
+    let database = init_db().await?;
+    let transaction = database.transaction(&[store_name], TransactionMode::ReadWrite)?;
+
+    let store = transaction.store(store_name)?;
+    for id in ids {
+        store.delete((*id).into()).await?;
+    }
+    transaction.done().await?;
+
+    Ok(())
+}
+
 async fn init_db() -> Result<Rexie> {
     let rexie = Rexie::builder("webdev_useful_tools_db")
-        .version(1)
+        .version(2)
         .add_object_store(ObjectStore::new("xml"))
         .add_object_store(ObjectStore::new("json"))
         .add_object_store(ObjectStore::new("compare"))
         .add_object_store(ObjectStore::new("rc_request_response"))
+        .add_object_store(ObjectStore::new("wsdl_projects"))
+        .add_object_store(ObjectStore::new("wsdl_files"))
+        .add_object_store(ObjectStore::new("wsdl_operation_state"))
         .build()
         .await?;
 

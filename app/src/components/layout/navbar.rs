@@ -32,6 +32,8 @@ pub fn Navbar() -> impl IntoView {
                             color=move || nav_button_color(location.pathname.get(), "/share_file") />
                         <ButtonLink class_name="hidden md:block".to_owned() label=move || t_display!(i18n, rest_client_btn_label).to_string() href="/rest_client".to_owned() button_width=ButtonLinkWidth::Auto
                             color=move || nav_button_color(location.pathname.get(), "/rest_client") />
+                        <ButtonLink class_name="hidden md:block".to_owned() label=move || t_display!(i18n, wsdl_btn_label).to_string() href="/wsdl".to_owned() button_width=ButtonLinkWidth::Auto
+                            color=move || nav_button_color(location.pathname.get(), "/wsdl") />
                     </div>
 
                     <div class="flex gap-4">

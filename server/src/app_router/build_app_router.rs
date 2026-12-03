@@ -61,6 +61,7 @@ pub async fn build_app_router(
         "/compare_text",
         "/rest_client",
         "/rest_client_info",
+        "/wsdl",
     ];
 
     let mut app_routes = Router::new()

@@ -8,7 +8,7 @@ use crate::components::layout::message_banner::{Messages, show_error};
 use crate::components::ui::button::{
     Button, ButtonColor, ButtonHeight, ButtonTextSize, ButtonWidth,
 };
-use crate::components::ui::select_input::SelectInput;
+use crate::components::ui::select_input::{SelectInput, SelectTextSize};
 use crate::components::ui::text_input::TextInput;
 use crate::domain::rest_client::model::request_params::RestClientProject;
 use crate::domain::rest_client::model::rest_client_context::RestClientContext;
@@ -90,6 +90,7 @@ pub fn ProjectSelector(
                     <SelectInput
                         name="project".to_owned()
                         class_name="w-full".to_owned()
+                        text_size=SelectTextSize::Sm
                         label=move || t_string!(i18n, rest_client_project_select_label).to_owned()
                         not_selected_text=move || t_string!(i18n, rest_client_project_not_selected).to_owned()
                         options=move || get_projects_options(projects.read().as_borrowed())
