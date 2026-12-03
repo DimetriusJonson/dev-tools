@@ -4,7 +4,7 @@ use leptos::{html, prelude::*};
 
 const BUTTON_CLASSES: &str =
     "rounded-3xl cursor-pointer font-medium flex items-center justify-center
-    w-10 md:w-12 h-8dvh md:h-10 bg-black hover:bg-gray-900 text-white
+    w-10 md:w-12 h-8dvh md:h-10 bg-white dark:bg-black hover:bg-gray-100 dark:hover:bg-gray-900 text-black dark:text-gray-50 
     transition-[background-color,color] duration-294";
 
 #[component]

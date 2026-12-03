@@ -6,8 +6,8 @@ pub type SelectOption = (Option<String>, String);
 /// desktop size varies: the project pickers read as labels, so they keep `text-sm`.
 #[derive(Default, Clone, Copy)]
 pub enum SelectTextSize {
-    #[default]
     Base,
+    #[default]
     Sm,
 }
 
