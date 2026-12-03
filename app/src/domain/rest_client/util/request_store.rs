@@ -33,6 +33,12 @@ pub enum RequestFieldKind {
     ParamsTab,
     #[strum(serialize = "body_formencoded")]
     BodyFormencoded,
+    #[strum(serialize = "body_multipart")]
+    BodyMultipart,
+    #[strum(serialize = "multipart_files")]
+    MultipartFiles,
+    #[strum(serialize = "multipart_tab")]
+    MultipartTab,
     #[strum(serialize = "headers_height")]
     HeadersHeight,
     #[strum(serialize = "formatting")]

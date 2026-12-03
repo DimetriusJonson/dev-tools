@@ -1,7 +1,7 @@
 use crate::components::layout::message_banner::{Messages, show_error, show_warning};
 use crate::components::ui::button_world::ButtonWorld;
 use crate::domain::rest_client::model::request_info::RequestCommand;
-use crate::domain::rest_client::model::request_params::RequestParams;
+use crate::domain::rest_client::model::request_params::{RequestBodyWireError, RequestParams};
 use crate::domain::rest_client::model::rest_client_context::RestClientContext;
 use crate::domain::rest_client::util::html_previewer::clear_html_previewer;
 use crate::i18n::*;
@@ -66,10 +66,32 @@ pub fn RequestParamsUrl(
             let params = params.read_untracked();
             let method = params.method().get_untracked();
 
+            let body = match params.get_body_wire() {
+                Ok(body) => body,
+                Err(err) => {
+                    let message = match err {
+                        RequestBodyWireError::FileNotLoaded(name) => {
+                            t_display!(i18n, rest_client_multipart_file_missing, name = name)
+                                .to_string()
+                        }
+                        RequestBodyWireError::FormEncode(err) => err.to_string(),
+                    };
+                    show_error(message, messages);
+                    set_in_progress.set(false);
+                    return;
+                }
+            };
+
+            let body_empty = body.body.is_empty();
+
             let mut headers = Vec::new();
 
-            if (&method == "POST" || &method == "PUT")
-                && !params.body().read_untracked().is_empty()
+            // A multipart body carries its own boundary, so its content type always wins
+            // over a hand-typed one, which would otherwise advertise the wrong boundary.
+            if let Some(content_type) = body.content_type.to_owned() {
+                headers.push(("Content-Type".to_owned(), content_type));
+            } else if !body_empty
+                && (&method == "POST" || &method == "PUT")
                 && params.content_type().is_none()
             {
                 headers.push((
@@ -79,22 +101,23 @@ pub fn RequestParamsUrl(
             }
 
             for header in params.headers().get_untracked().iter() {
-                headers.push((header.name().get_untracked(), header.value().get_untracked()));
+                let name = header.name().get_untracked();
+                if body.content_type.is_some() && name.to_lowercase() == "content-type" {
+                    continue;
+                }
+                headers.push((name, header.value().get_untracked()));
             }
 
-            let body = match params.get_body() {
-                Ok(body) => body,
-                Err(err) => {
-                    show_error(format!("Error: {}", err), messages);
-                    return;
-                }
-            };
-
-            let rc_request = RestClientRequest::default()
+            let mut rc_request = RestClientRequest::default()
                 .with_method(params.method().get_untracked())
                 .with_url(params.url().get_untracked())
-                .with_headers(headers)
-                .with_body(body);
+                .with_headers(headers);
+
+            if body.content_type.is_some() {
+                rc_request = rc_request.with_binary_body(&body.body);
+            } else {
+                rc_request = rc_request.with_body(String::from_utf8(body.body).unwrap_or_default());
+            }
 
             match AbortController::new() {
                 Ok(abort_controller) => {

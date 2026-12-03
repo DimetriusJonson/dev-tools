@@ -7,3 +7,4 @@ edition.workspace = true
 serde.workspace = true
 bytes.workspace=true
 getset.workspace=true
+base64.workspace=true

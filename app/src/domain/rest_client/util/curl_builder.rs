@@ -33,7 +33,12 @@ fn build_curl_cmd(
     }
 
     //headers
-    if !request_params.body().read_untracked().is_empty() && request_params.content_type().is_none() {
+    // The `Form` tab is not exported into the command, so advertising its content type
+    // would describe a body the command does not contain.
+    if request_params.body_type().get_untracked() != RequestBodyKind::Multipart
+        && !request_params.body().read_untracked().is_empty()
+        && request_params.content_type().is_none()
+    {
         add_header_param(
             &mut result,
             "Content-Type",
@@ -64,6 +69,9 @@ fn build_curl_cmd(
                 Err(_err) => "".to_owned(),
             }
         }
+        // The Form tab is not generated into cURL: the reference parser/generator pair
+        // for multipart is out of scope here, so the command stays as it was.
+        RequestBodyKind::Multipart => "".to_owned(),
     };
 
     if !body.is_empty() {

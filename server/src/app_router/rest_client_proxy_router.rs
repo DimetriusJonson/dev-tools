@@ -193,7 +193,11 @@ async fn build_request(
         .headers(reqwest_headers)
         .body({
             match &request_data {
-                Some(request_data) => reqwest::Body::from(request_data.body().to_owned()),
+                Some(request_data) => reqwest::Body::from(
+                    request_data
+                        .body_bytes()
+                        .map_err(|err| AppError::BadRequest(err.to_string()))?,
+                ),
                 None => {
                     let body_stream = req.into_body();
                     reqwest::Body::from(body::to_bytes(body_stream, usize::MAX).await?)

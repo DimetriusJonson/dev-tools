@@ -1,3 +1,4 @@
+pub mod request_body_files_panel;
 pub mod request_body_form_panel;
 pub mod request_headers_panel;
 pub mod request_panel;
@@ -14,3 +15,5 @@ pub mod request_raw_panel;
 pub mod request_cookies_panel;
 pub mod request_result_previewer;
 pub mod request_result_attachment;
+pub mod request_body_multipart_fields_panel;
+pub mod request_body_multipart_panel;

@@ -14,9 +14,13 @@ use crate::{
     common::ui_utils::{create_cookie, get_browser_host_info},
     components::layout::message_banner::{Messages, show_error},
     domain::rest_client::{
-        model::{request_params::RequestParams, rest_client_context::RestClientContext},
+        model::{
+            request_params::{RequestBodyWireError, RequestParams},
+            rest_client_context::RestClientContext,
+        },
         util::html_previewer::{add_head_base_tag, clear_html_previewer, init_html_previewer},
     },
+    i18n::*,
 };
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -35,6 +39,7 @@ pub fn RequestResultPreviewer(
 ) -> impl IntoView {
     let messages = use_context::<Messages>().expect("Cant get messages context!");
     let rc_context = use_context::<RestClientContext>().expect("Failed get rc_context");
+    let i18n = use_i18n();
     let location = use_location();
 
     let (preview_sandbox, set_preview_sandbox) = signal("");
@@ -90,7 +95,9 @@ pub fn RequestResultPreviewer(
     let get_preview_src_doc = move || {
         set_preview_loading.set(true);
         let mut html = body.get();
-        if proxy_allow.get_untracked() && show_preview_html.get_untracked() == ShowPreviewHtml::Proxy {
+        if proxy_allow.get_untracked()
+            && show_preview_html.get_untracked() == ShowPreviewHtml::Proxy
+        {
             None
         } else {
             add_head_base_tag(&mut html, rc_context.request.read_untracked().url());
@@ -100,7 +107,9 @@ pub fn RequestResultPreviewer(
 
     let get_preview_src = move || {
         set_preview_loading.set(true);
-        if proxy_allow.get_untracked() && show_preview_html.get_untracked() == ShowPreviewHtml::Proxy {
+        if proxy_allow.get_untracked()
+            && show_preview_html.get_untracked() == ShowPreviewHtml::Proxy
+        {
             if let Ok(mut url) = Url::parse(rc_context.request.get_untracked().url())
                 && let Ok(host_info) = get_browser_host_info()
             {
@@ -113,20 +122,33 @@ pub fn RequestResultPreviewer(
                 url.query_pairs_mut()
                     .append_pair(RC_SRC_URL_PARAM_NAME, rc_context.request.get_untracked().url());
 
-                match params.read_untracked().get_body() {
+                match params.read_untracked().get_body_wire() {
                     Ok(body) => {
+                        let mut headers: Vec<(String, String)> = params
+                            .read_untracked()
+                            .headers()
+                            .read_untracked()
+                            .iter()
+                            .map(|h| (h.name().get_untracked(), h.value().get_untracked()))
+                            .collect();
+
+                        // A multipart body carries the boundary its bytes were built
+                        // with, so a hand-typed Content-Type must not replace it.
+                        if let Some(content_type) = body.content_type.to_owned() {
+                            headers.retain(|h| h.0.to_lowercase() != "content-type");
+                            headers.push(("Content-Type".to_owned(), content_type));
+                        }
+
                         let request = RestClientRequest::default()
                             .with_method(rc_context.request.get_untracked().method().to_owned())
-                            .with_headers(
-                                params
-                                    .read_untracked()
-                                    .headers()
-                                    .read_untracked()
-                                    .iter()
-                                    .map(|h| (h.name().get_untracked(), h.value().get_untracked()))
-                                    .collect::<Vec<(String, String)>>(),
-                            )
-                            .with_body(body);
+                            .with_headers(headers);
+
+                        let request = if body.content_type.is_some() {
+                            request.with_binary_body(&body.body)
+                        } else {
+                            request.with_body(String::from_utf8(body.body).unwrap_or_default())
+                        };
+
                         if let Ok(json) =
                             serde_json::to_string(&request).map_err(|err| err.to_string())
                         {
@@ -134,7 +156,14 @@ pub fn RequestResultPreviewer(
                         }
                     }
                     Err(err) => {
-                        show_error(err.to_string(), messages);
+                        let message = match err {
+                            RequestBodyWireError::FileNotLoaded(name) => {
+                                t_display!(i18n, rest_client_multipart_file_missing, name = name)
+                                    .to_string()
+                            }
+                            RequestBodyWireError::FormEncode(err) => err.to_string(),
+                        };
+                        show_error(message, messages);
                         return None;
                     }
                 };

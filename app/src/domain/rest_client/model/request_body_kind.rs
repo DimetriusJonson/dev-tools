@@ -7,6 +7,7 @@ pub enum RequestBodyKind {
     Json,
     Xml,
     Formencoded,
+    Multipart,
 }
 
 impl RequestBodyKind {
@@ -16,6 +17,7 @@ impl RequestBodyKind {
             RequestBodyKind::Json => "application/json",
             RequestBodyKind::Xml => "application/xml",
             RequestBodyKind::Formencoded => "application/x-www-form-urlencoded",
+            RequestBodyKind::Multipart => "multipart/form-data",
         }
     }
 
@@ -24,13 +26,13 @@ impl RequestBodyKind {
             "text/plain" => RequestBodyKind::Text,
             "application/xml" => RequestBodyKind::Xml,
             "application/x-www-form-urlencoded" => RequestBodyKind::Formencoded,
-            _ => { 
+            _ => {
                 if content_type.to_lowercase().starts_with("multipart/form-data") {
                     RequestBodyKind::Text
                 } else {
-                    RequestBodyKind::Json 
+                    RequestBodyKind::Json
                 }
-            },
+            }
         }
     }
 }
@@ -42,6 +44,7 @@ impl Display for RequestBodyKind {
             RequestBodyKind::Formencoded => write!(f, "formencoded"),
             RequestBodyKind::Json => write!(f, "json"),
             RequestBodyKind::Xml => write!(f, "xml"),
+            RequestBodyKind::Multipart => write!(f, "multipart"),
         }
     }
 }
@@ -56,6 +59,8 @@ impl FromStr for RequestBodyKind {
             Ok(RequestBodyKind::Json)
         } else if s == "xml" {
             Ok(RequestBodyKind::Xml)
+        } else if s == "multipart" {
+            Ok(RequestBodyKind::Multipart)
         } else {
             Ok(RequestBodyKind::Text)
         }

@@ -169,7 +169,9 @@ fn build_request(
         .build()?
         .request(method, url)
         .headers(headers)
-        .body(reqwest::Body::from(request.body().to_owned())))
+        .body(reqwest::Body::from(
+            request.body_bytes().map_err(|err| AppError::BadRequest(err.to_string()))?,
+        )))
 }
 
 fn build_to_dump_receiver_url(

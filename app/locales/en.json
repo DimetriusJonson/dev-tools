@@ -100,6 +100,18 @@
     "rest_client_query_tab": "Query",
     "rest_client_cookies_tab": "Cookies",
 
+    "rest_client_multipart_tab": "Form",
+    "rest_client_multipart_fields_tab": "Fields",
+    "rest_client_multipart_files_tab": "Files",
+    "rest_client_multipart_field_name": "Field name",
+    "rest_client_multipart_field_value": "Value",
+    "rest_client_multipart_part_name": "Part name",
+    "rest_client_multipart_no_file": "No file",
+    "rest_client_multipart_pick_title": "Select file to send",
+    "rest_client_multipart_add_file": "Add file part",
+    "rest_client_multipart_remove_file": "Remove file part",
+    "rest_client_multipart_file_missing": "Choose the file again for part \"{{ name }}\": its content is not loaded",
+
     "rest_client_curl_copied": "The cURL command has been copied to the clipboard.",
     "rest_client_curl_build_btn_title": "Copy the cURL command to the clipboard.",
     "rest_client_req_body_format_title": "Format",

@@ -10,6 +10,7 @@ use crate::domain::rest_client::model::request_body_kind::RequestBodyKind;
 use crate::domain::rest_client::model::request_params::RequestParams;
 use crate::domain::rest_client::model::rest_client_context::RestClientContext;
 use crate::domain::rest_client::ui::request_body_form_panel::RequestBodyFormPanel;
+use crate::domain::rest_client::ui::request_body_multipart_panel::RequestBodyMultipartPanel;
 use crate::domain::rest_client::ui::request_cookies_panel::RequestCookiesPanel;
 use crate::domain::rest_client::ui::request_headers_panel::RequestHeadersPanel;
 use crate::domain::rest_client::ui::request_query_panel::RequestQueryPanel;
@@ -32,6 +33,7 @@ pub fn RequestParamsPanel(
 
     let tab_body_text_ref = NodeRef::<Div>::new();
     let tab_body_form_encoded_ref = NodeRef::<Div>::new();
+    let tab_body_multipart_ref = NodeRef::<Div>::new();
     let params_ref = NodeRef::<Div>::new();
     let body_ref = NodeRef::<Div>::new();
 
@@ -51,6 +53,7 @@ pub fn RequestParamsPanel(
                         RequestBodyKind::Xml => 1,
                         RequestBodyKind::Text => 2,
                         RequestBodyKind::Formencoded => 3,
+                        RequestBodyKind::Multipart => 4,
                     });
                     set_body_lang.set(body_type.to_string());
                 }
@@ -69,6 +72,7 @@ pub fn RequestParamsPanel(
                         1 => RequestBodyKind::Xml,
                         2 => RequestBodyKind::Text,
                         3 => RequestBodyKind::Formencoded,
+                        4 => RequestBodyKind::Multipart,
                         _ => RequestBodyKind::Json,
                     };
                     set_body_lang.set(body_type.to_string());
@@ -86,18 +90,21 @@ pub fn RequestParamsPanel(
             params.read_untracked().set_body().set(formatted);
         }
         RequestBodyKind::Xml => {
-            let formatted =
-                match format_xml(params.read_untracked().body().read_untracked().as_borrowed(), 4) {
-                    Ok(formatted_xml) => formatted_xml,
-                    Err(err) => {
-                        show_error(err.to_string(), messages);
-                        return;
-                    }
-                };
+            let formatted = match format_xml(
+                params.read_untracked().body().read_untracked().as_borrowed(),
+                4,
+            ) {
+                Ok(formatted_xml) => formatted_xml,
+                Err(err) => {
+                    show_error(err.to_string(), messages);
+                    return;
+                }
+            };
             params.read_untracked().set_body().set(formatted);
         }
         RequestBodyKind::Text => (),
         RequestBodyKind::Formencoded => (),
+        RequestBodyKind::Multipart => (),
     };
 
     view! {
@@ -146,6 +153,7 @@ pub fn RequestParamsPanel(
                             TabItem::new("XML", RequestBodyKind::Xml.content_type(), tab_body_text_ref),
                             TabItem::new("Text", RequestBodyKind::Text.content_type(), tab_body_text_ref),
                             TabItem::new("Form-encode", RequestBodyKind::Formencoded.content_type(), tab_body_form_encoded_ref),
+                            TabItem::new(t_string!(i18n, rest_client_multipart_tab), RequestBodyKind::Multipart.content_type(), tab_body_multipart_ref),
                         ] />
 
                     <div id="code_editor" node_ref=tab_body_text_ref class="group relative flex-1 overflow-y-auto pt-4">
@@ -174,6 +182,10 @@ pub fn RequestParamsPanel(
 
                     <div node_ref=tab_body_form_encoded_ref class="flex-1 flex flex-col overflow-y-auto pt-4 gap-4">
                         <RequestBodyFormPanel params />
+                    </div>
+
+                    <div node_ref=tab_body_multipart_ref class="flex-1 flex flex-col overflow-y-auto pt-4 gap-4">
+                        <RequestBodyMultipartPanel params />
                     </div>
                 </div>
             </div>
