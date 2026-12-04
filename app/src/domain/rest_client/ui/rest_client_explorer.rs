@@ -10,7 +10,7 @@ use crate::{
     }, i18n::*,
 };
 use crate::{
-    components::ui::button::{Button, ButtonWidth},
+    components::ui::button::{Button, ButtonHeight, ButtonWidth},
     domain::rest_client::util::request_store::{
         RequestFieldKind, delete_stored_request, generate_request_id, get_stored_requests_ids,
         get_stored_value, set_stored_requests_ids, set_stored_value,
@@ -116,7 +116,9 @@ pub fn RestClientExplorer(node_ref: NodeRef<Div>) -> impl IntoView {
                     <Button
                         title=move || "".to_owned()
                         label=move || t_display!(i18n, rest_client_explorer_create_request).to_string()
-                        class_name="min-w-0 flex-1".to_owned()
+                        // The cURL icon next to it is a 36px square, so the pill stops at the same height.
+                        class_name="min-w-0 flex-1 h-9".to_owned()
+                        button_height=ButtonHeight::Custom
                         button_width=ButtonWidth::Auto
                         loading=move || false
                         on_click=on_create_request
