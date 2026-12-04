@@ -1,5 +1,6 @@
 pub mod button_link;
 pub mod button;
+pub mod icon_button;
 pub mod text_area;
 pub mod select_input;
 pub mod file_input;

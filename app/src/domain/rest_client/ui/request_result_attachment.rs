@@ -1,4 +1,5 @@
 use crate::{
+    common::global_vars::{attach_plain_values, describe_var_error},
     common::ui_utils::save_file_to_disk,
     components::layout::message_banner::{Messages, show_error, show_info},
     domain::rest_client::model::request_params::RequestParams,
@@ -33,9 +34,31 @@ pub fn RequestResultAttachment(
                 .with_url(attachment.0)
                 .with_headers(headers);
 
+            let rc_request = match attach_plain_values(&rc_request).await {
+                Ok(rc_request) => rc_request,
+                Err(error) => {
+                    show_error(describe_var_error(i18n, &error), messages);
+                    set_in_progress.set(false);
+                    return;
+                }
+            };
+
             set_in_progress.set(true);
             match Request::post("/rest_client_attachment_download").json(&rc_request) {
                 Ok(request) => match request.send().await {
+                    Ok(response) if !response.ok() => {
+                        // A refused download answers with a code, not with the file; saving
+                        // that body would write an error page to disk under the attachment
+                        // name.
+                        let code = response.text().await.unwrap_or_default();
+                        show_error(
+                            describe_var_error(
+                                i18n,
+                                &crate::common::global_vars::VarError::parse(&code),
+                            ),
+                            messages,
+                        );
+                    }
                     Ok(response) => match response.binary().await {
                         Ok(bytes) => {
                             let file_name = attachment.1;

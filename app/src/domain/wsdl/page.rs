@@ -532,6 +532,22 @@ fn send_call(
     let started = web_sys::js_sys::Date::now();
 
     spawn_local(async move {
+        // A template in the envelope or a user header is expanded by the proxy, which
+        // needs the plain half from the page; a name stored nowhere is reported here,
+        // where the request is still at hand, with the same sentence the REST client uses.
+        let request = match crate::common::global_vars::attach_plain_values(&request).await {
+            Ok(request) => request,
+            Err(error) => {
+                report_failure(
+                    wsdl,
+                    i18n,
+                    &crate::common::global_vars::describe_var_error(i18n, &error),
+                    messages,
+                );
+                return;
+            }
+        };
+
         let sent = send(&request, token).await;
 
         end_abort(token);
@@ -558,7 +574,19 @@ fn send_call(
                     messages,
                 ),
             },
-            Err(error) => report_failure(wsdl, i18n, &stopped_text(&wsdl, error), messages),
+            Err(error) => match error.strip_prefix("vars:") {
+                // A refused variable is a sentence of its own, not a network failure.
+                Some(code) => {
+                    let error = crate::common::global_vars::VarError::parse(code);
+                    report_failure(
+                        wsdl,
+                        i18n,
+                        &crate::common::global_vars::describe_var_error(i18n, &error),
+                        messages,
+                    );
+                }
+                None => report_failure(wsdl, i18n, &stopped_text(&wsdl, error), messages),
+            },
         }
     });
 }
@@ -571,11 +599,19 @@ async fn send(request: &RestClientRequest, token: u32) -> Result<RestClientRespo
     };
 
     let response = builder
-        .json(request)
+        .json(&request)
         .map_err(|error| format!("network: {error}"))?
         .send()
         .await
         .map_err(|error| format!("network: {error}"))?;
+
+    if !response.ok() {
+        // A refused request answers with a code such as `unknown-var:token` rather than
+        // with a response object; reading it as an answer would show an empty success.
+        // The caller localizes the code, because this helper has no page context.
+        let code = response.text().await.unwrap_or_default();
+        return Err(format!("vars:{code}"));
+    }
 
     response.json::<RestClientResponse>().await.map_err(|error| format!("network: {error}"))
 }
@@ -622,7 +658,14 @@ fn show_response(
     }
 
     let operation_id = operation_id.to_owned();
-    let raw_request = raw_request.to_owned();
+    // The server hands back the dump of the request it actually sent: plain variables are
+    // expanded and secure ones are masked there. The page-built preview still carries the
+    // templates, so it is only the fallback for a proxy that sent no dump.
+    let raw_request = if payload.request_raw().is_empty() {
+        raw_request.to_owned()
+    } else {
+        payload.request_raw().to_owned()
+    };
 
     spawn_local(async move {
         if let Err(error) =

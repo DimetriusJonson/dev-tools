@@ -1,3 +1,4 @@
+use crate::common::global_vars::{attach_plain_values, describe_var_error};
 use crate::components::layout::message_banner::{Messages, show_error, show_warning};
 use crate::components::ui::button_world::ButtonWorld;
 use crate::domain::rest_client::model::request_info::RequestCommand;
@@ -122,6 +123,15 @@ pub fn RequestParamsUrl(
             match AbortController::new() {
                 Ok(abort_controller) => {
                     cancel_signal.set(Some(abort_controller.clone()));
+                    let rc_request = match attach_plain_values(&rc_request).await {
+                        Ok(rc_request) => rc_request,
+                        Err(error) => {
+                            show_error(describe_var_error(i18n, &error), messages);
+                            set_in_progress.set(false);
+                            cancel_signal.set(None);
+                            return;
+                        }
+                    };
                     match Request::post("/rest_client_send")
                         .abort_signal(Some(&abort_controller.signal()))
                         .json(&rc_request)
@@ -139,8 +149,14 @@ pub fn RequestParamsUrl(
                                     }
                                 } else {
                                     match response.text().await {
+                                        // A variable failure arrives as a code such as
+                                        // `unknown-var:token`; the banner explains it
+                                        // instead of echoing the code.
                                         Ok(text) => show_error(
-                                            format!("Response error: {}", text),
+                                            describe_var_error(
+                                                i18n,
+                                                &crate::common::global_vars::VarError::parse(&text),
+                                            ),
                                             messages,
                                         ),
                                         Err(err) => show_error(

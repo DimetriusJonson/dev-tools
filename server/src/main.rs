@@ -80,6 +80,7 @@ async fn main() -> anyhow::Result<()> {
         rc_max_content_length,
         rest_client_proxy_allow_ips,
         false,
+        None,
     )
     .await
 }

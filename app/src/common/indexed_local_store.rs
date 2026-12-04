@@ -116,7 +116,7 @@ pub async fn indexed_db_delete_keys(store_name: &str, ids: &[&str]) -> Result<()
 
 async fn init_db() -> Result<Rexie> {
     let rexie = Rexie::builder("webdev_useful_tools_db")
-        .version(2)
+        .version(3)
         .add_object_store(ObjectStore::new("xml"))
         .add_object_store(ObjectStore::new("json"))
         .add_object_store(ObjectStore::new("compare"))
@@ -124,6 +124,7 @@ async fn init_db() -> Result<Rexie> {
         .add_object_store(ObjectStore::new("wsdl_projects"))
         .add_object_store(ObjectStore::new("wsdl_files"))
         .add_object_store(ObjectStore::new("wsdl_operation_state"))
+        .add_object_store(ObjectStore::new("global_vars"))
         .build()
         .await?;
 

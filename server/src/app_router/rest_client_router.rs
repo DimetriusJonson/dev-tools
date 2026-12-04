@@ -4,7 +4,7 @@ use std::{
 };
 
 use crate::{
-    app_router::dump_receiver::DUMP_REQUEST,
+    app_router::{dump_receiver::DUMP_REQUEST, global_vars_router::expand_variables},
     common::{app_error::AppError, app_state::AppState},
 };
 use axum::{
@@ -14,9 +14,12 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use http::{HeaderMap, HeaderName, HeaderValue, Method, header};
-use model::restclient::{
-    rest_client_request::RestClientRequest,
-    rest_client_response::{RestClientResponse, RestClientResponseBody},
+use model::{
+    global_vars::mask_dump,
+    restclient::{
+        rest_client_request::RestClientRequest,
+        rest_client_response::{RestClientResponse, RestClientResponseBody},
+    },
 };
 use reqwest::{Client, RequestBuilder, Url};
 use url::ParseError;
@@ -26,12 +29,22 @@ pub async fn rest_client_send_handler(
     State(app_state): State<AppState>,
     Json(request): Json<RestClientRequest>,
 ) -> Result<Json<RestClientResponse>, AppError> {
+    // Plain values arrive with the request and secure ones come from the credential
+    // store; both are expanded here, in one pass. A build without a store refuses
+    // instead of sending a template literally.
+    let (request, secrets) = expand_variables(&app_state, &request).await?;
+
     build_request(&request, Some(app_state.dump_port))?.send().await?;
 
     let start_time = SystemTime::now().duration_since(UNIX_EPOCH)?;
     let request_result = build_request(&request, None)?.send().await;
     let request_time =
         (SystemTime::now().duration_since(UNIX_EPOCH)? - start_time).as_millis() as u64;
+
+    let masked_dump = || async {
+        let dump = String::from_utf8_lossy(&DUMP_REQUEST.lock().await).to_string();
+        mask_dump(&dump, &secrets)
+    };
 
     match request_result {
         Ok(response) => {
@@ -60,9 +73,7 @@ pub async fn rest_client_send_handler(
                         .with_status_code(status_code)
                         .with_headers(headers)
                         .with_body(RestClientResponseBody::Image)
-                        .with_request_raw(
-                            String::from_utf8_lossy(&DUMP_REQUEST.lock().await).to_string(),
-                        )
+                        .with_request_raw(masked_dump().await)
                         .with_size(content_length)
                         .with_request_time(request_time),
                 ));
@@ -74,9 +85,7 @@ pub async fn rest_client_send_handler(
                         .with_status_code(status_code)
                         .with_headers(headers)
                         .with_body(RestClientResponseBody::Attachment(file_name))
-                        .with_request_raw(
-                            String::from_utf8_lossy(&DUMP_REQUEST.lock().await).to_string(),
-                        )
+                        .with_request_raw(masked_dump().await)
                         .with_size(content_length)
                         .with_request_time(request_time),
                 ));
@@ -99,9 +108,7 @@ pub async fn rest_client_send_handler(
                     .with_status_code(status_code)
                     .with_headers(headers)
                     .with_body(RestClientResponseBody::Text(body))
-                    .with_request_raw(
-                        String::from_utf8_lossy(&DUMP_REQUEST.lock().await).to_string(),
-                    )
+                    .with_request_raw(masked_dump().await)
                     .with_size(Some(content_length.unwrap_or(body_size)))
                     .with_request_time(request_time),
             ))
@@ -109,7 +116,7 @@ pub async fn rest_client_send_handler(
         Err(err) => Ok(Json(
             RestClientResponse::default()
                 .with_error(Some(err.to_string()))
-                .with_request_raw(String::from_utf8_lossy(&DUMP_REQUEST.lock().await).to_string())
+                .with_request_raw(masked_dump().await)
                 .with_request_time(request_time),
         )),
     }
@@ -196,6 +203,8 @@ pub async fn rest_client_attachment_download_handler(
     State(app_state): State<AppState>,
     Json(request): Json<RestClientRequest>,
 ) -> Result<Response<Body>, AppError> {
+    let (request, _secrets) = expand_variables(&app_state, &request).await?;
+
     build_request(&request, None)?.send().await?;
 
     let response = build_request(&request, None)?.send().await?;

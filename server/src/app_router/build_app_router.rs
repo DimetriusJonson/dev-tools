@@ -11,6 +11,10 @@ use tower_http::compression::CompressionLayer;
 use tower_http::services::ServeDir;
 use tower_http::trace::TraceLayer;
 
+use crate::app_router::global_vars_router::{
+    secret_delete_handler, secret_rename_handler, secret_reveal_handler, secret_set_handler,
+    secret_support_handler,
+};
 use crate::app_router::index_router::index_handler;
 use crate::app_router::json_format_router::format_json_handler;
 use crate::app_router::rest_client_proxy_router::{
@@ -30,6 +34,7 @@ use crate::app_router::test_json_router::test_json_handler;
 use crate::app_router::xml_format_router::format_xml_handler;
 use crate::common::app_error::AppError;
 use crate::common::app_state::AppState;
+use crate::common::secrets::Secrets;
 use crate::db::DbPool;
 
 pub async fn build_app_router(
@@ -40,6 +45,7 @@ pub async fn build_app_router(
     rc_max_content_length: u64,
     rest_client_proxy_allow_ips: Vec<String>,
     no_cache: bool,
+    secrets: Option<Secrets>,
 ) -> anyhow::Result<Router> {
     let leptos_options = conf_file.leptos_options;
 
@@ -51,6 +57,7 @@ pub async fn build_app_router(
         max_content_length: rc_max_content_length,
         rest_client_proxy_allow_ips,
         no_cache,
+        secrets,
     };
 
     let leptos_paths = vec![
@@ -62,12 +69,18 @@ pub async fn build_app_router(
         "/rest_client",
         "/rest_client_info",
         "/wsdl",
+        "/global_vars",
     ];
 
     let mut app_routes = Router::new()
         .route("/", get(index_handler))
         .route("/index.html", get(index_handler))
         .route("/rest_client_send", post(rest_client_send_handler))
+        .route("/global_vars_secret_support", get(secret_support_handler))
+        .route("/global_vars_secret_reveal", post(secret_reveal_handler))
+        .route("/global_vars_secret_set", post(secret_set_handler))
+        .route("/global_vars_secret_delete", post(secret_delete_handler))
+        .route("/global_vars_secret_rename", post(secret_rename_handler))
         .route("/rest_client_proxy_allow", get(rest_client_proxy_allow))
         .route("/rest_client_attachment_download", post(rest_client_attachment_download_handler))
         .route("/format_xml", post(format_xml_handler))

@@ -350,6 +350,8 @@ pub fn WsdlRequestPanel(
                         )}
                     </div>
 
+                    <p class="text-weak">{move || t_string!(i18n, vars_raw_hint).to_string()}</p>
+
                     <CodeMirrorEditor
                         element_id="wsdl-request-raw".to_owned()
                         class_name="min-h-[120px]".to_owned()

@@ -14,6 +14,7 @@ pub mod share_local_file_router;
 pub mod xml_format_router;
 
 pub mod dump_receiver;
+pub mod global_vars_router;
 pub mod index_router;
 pub mod rest_client_router;
 pub mod rest_client_proxy_router;

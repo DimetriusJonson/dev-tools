@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use base64::{Engine, engine::general_purpose::STANDARD};
 use getset::{Getters, WithSetters};
 use serde::{Deserialize, Serialize};
@@ -14,6 +16,11 @@ pub struct RestClientRequest {
     /// the request DTO crosses the HTTP boundary as JSON.
     #[serde(default)]
     body_base64: bool,
+    /// Plain variable values, keyed by lowercase name. The page reads them from its
+    /// own store and the server expands them in the same single pass as the secure
+    /// ones, so a value can never be expanded twice.
+    #[serde(default)]
+    vars: HashMap<String, String>,
 }
 
 impl RestClientRequest {

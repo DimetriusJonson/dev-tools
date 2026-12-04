@@ -16,6 +16,7 @@ pub async fn start_axum_server(
     rc_max_content_length: u64,
     rest_client_proxy_allow_ips: Vec<String>,
     no_cache: bool,
+    secrets: Option<crate::common::secrets::Secrets>,
 ) -> anyhow::Result<()> {
     let subscriber = FmtSubscriber::builder()
         .with_ansi(true)
@@ -59,7 +60,8 @@ pub async fn start_axum_server(
         dump_port,
         rc_max_content_length,
         rest_client_proxy_allow_ips,
-        no_cache
+        no_cache,
+        secrets,
     )
     .await?;
     info!("listening on http://{}", addr);

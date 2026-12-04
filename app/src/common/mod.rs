@@ -7,3 +7,4 @@ pub mod constants;
 pub mod json_processor;
 pub mod curl_parser;
 pub mod indexed_local_store;
+pub mod global_vars;

@@ -6,7 +6,9 @@ use crate::{
 use leptos::prelude::*;
 use leptos_router::hooks::use_location;
 
-use crate::components::ui::button_link::{ButtonLink, ButtonLinkColor, ButtonLinkWidth};
+use crate::components::ui::button_link::{
+    ButtonIconLink, ButtonIconLinkColor, ButtonLink, ButtonLinkColor, ButtonLinkWidth,
+};
 
 #[component]
 pub fn Navbar() -> impl IntoView {
@@ -49,6 +51,17 @@ pub fn Navbar() -> impl IntoView {
                                 button_width=ButtonLinkWidth::Auto
                                 color=move || ButtonLinkColor::Brown />
                         </Show>
+                        <ButtonIconLink
+                            label=move || t_display!(i18n, nav_global_vars).to_string()
+                            href="/global_vars".to_owned()
+                            color=move || icon_link_color(location.pathname.get(), "/global_vars")>
+                            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+                            >
+                                <path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1"></path>
+                                <path d="M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1"></path>
+                            </svg>
+                        </ButtonIconLink>
                         <LanguageSelector />
                         <ThemeSwitch />
                     </div>
@@ -63,4 +76,12 @@ pub fn Navbar() -> impl IntoView {
 
 fn nav_button_color(curr_path: String, button_path: &str) -> ButtonLinkColor {
     if curr_path.as_str() == button_path { ButtonLinkColor::Black } else { ButtonLinkColor::Brown }
+}
+
+fn icon_link_color(curr_path: String, button_path: &str) -> ButtonIconLinkColor {
+    if curr_path.as_str() == button_path {
+        ButtonIconLinkColor::Active
+    } else {
+        ButtonIconLinkColor::Idle
+    }
 }

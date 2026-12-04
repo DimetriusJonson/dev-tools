@@ -110,6 +110,34 @@ pub fn RequestResultPreviewer(
         if proxy_allow.get_untracked()
             && show_preview_html.get_untracked() == ShowPreviewHtml::Proxy
         {
+            // The preview is a request of its own, so a template in it would reach the
+            // target literally: the proxy only expands what `/rest_client_send` sends.
+            let target_url = rc_context.request.get_untracked().url().to_owned();
+            let request = match build_preview_request(
+                &params.read_untracked(),
+                rc_context.request.get_untracked().method().to_owned(),
+                target_url.clone(),
+            ) {
+                Ok(request) => request,
+                Err(err) => {
+                    let message = match err {
+                        RequestBodyWireError::FileNotLoaded(name) => {
+                            t_display!(i18n, rest_client_multipart_file_missing, name = name)
+                                .to_string()
+                        }
+                        RequestBodyWireError::FormEncode(err) => err.to_string(),
+                    };
+                    show_error(message, messages);
+                    set_preview_loading.set(false);
+                    return None;
+                }
+            };
+            if model::global_vars::request_has_template(&request) {
+                show_error(t_string!(i18n, vars_preview_unavailable).to_owned(), messages);
+                set_preview_loading.set(false);
+                return None;
+            }
+
             if let Ok(mut url) = Url::parse(rc_context.request.get_untracked().url())
                 && let Ok(host_info) = get_browser_host_info()
             {
@@ -122,51 +150,9 @@ pub fn RequestResultPreviewer(
                 url.query_pairs_mut()
                     .append_pair(RC_SRC_URL_PARAM_NAME, rc_context.request.get_untracked().url());
 
-                match params.read_untracked().get_body_wire() {
-                    Ok(body) => {
-                        let mut headers: Vec<(String, String)> = params
-                            .read_untracked()
-                            .headers()
-                            .read_untracked()
-                            .iter()
-                            .map(|h| (h.name().get_untracked(), h.value().get_untracked()))
-                            .collect();
-
-                        // A multipart body carries the boundary its bytes were built
-                        // with, so a hand-typed Content-Type must not replace it.
-                        if let Some(content_type) = body.content_type.to_owned() {
-                            headers.retain(|h| h.0.to_lowercase() != "content-type");
-                            headers.push(("Content-Type".to_owned(), content_type));
-                        }
-
-                        let request = RestClientRequest::default()
-                            .with_method(rc_context.request.get_untracked().method().to_owned())
-                            .with_headers(headers);
-
-                        let request = if body.content_type.is_some() {
-                            request.with_binary_body(&body.body)
-                        } else {
-                            request.with_body(String::from_utf8(body.body).unwrap_or_default())
-                        };
-
-                        if let Ok(json) =
-                            serde_json::to_string(&request).map_err(|err| err.to_string())
-                        {
-                            url.query_pairs_mut().append_pair(RC_REQ_DATA_PARAM_NAME, &json);
-                        }
-                    }
-                    Err(err) => {
-                        let message = match err {
-                            RequestBodyWireError::FileNotLoaded(name) => {
-                                t_display!(i18n, rest_client_multipart_file_missing, name = name)
-                                    .to_string()
-                            }
-                            RequestBodyWireError::FormEncode(err) => err.to_string(),
-                        };
-                        show_error(message, messages);
-                        return None;
-                    }
-                };
+                if let Ok(json) = serde_json::to_string(&request).map_err(|err| err.to_string()) {
+                    url.query_pairs_mut().append_pair(RC_REQ_DATA_PARAM_NAME, &json);
+                }
 
                 // Create cookies from current request
                 let cookies: Vec<String> = params
@@ -229,4 +215,39 @@ pub fn RequestResultPreviewer(
         </Show>
 
     }
+}
+
+/// The request the proxy preview sends, assembled the same way the send path does: the
+/// preview is a fetch of its own, so it has to carry the method, the headers and the
+/// body separately rather than reuse the stored request.
+fn build_preview_request(
+    params: &RequestParams,
+    method: String,
+    url: String,
+) -> Result<RestClientRequest, RequestBodyWireError> {
+    let body = params.get_body_wire()?;
+    let mut headers: Vec<(String, String)> = params
+        .headers()
+        .read_untracked()
+        .iter()
+        .map(|header| (header.name().get_untracked(), header.value().get_untracked()))
+        .collect();
+
+    // A multipart body carries the boundary its bytes were built with, so a hand-typed
+    // Content-Type must not replace it.
+    if let Some(content_type) = body.content_type {
+        headers.retain(|header| header.0.to_lowercase() != "content-type");
+        headers.push(("Content-Type".to_owned(), content_type));
+        return Ok(RestClientRequest::default()
+            .with_method(method)
+            .with_url(url)
+            .with_headers(headers)
+            .with_binary_body(&body.body));
+    }
+
+    Ok(RestClientRequest::default()
+        .with_method(method)
+        .with_url(url)
+        .with_headers(headers)
+        .with_body(String::from_utf8(body.body).unwrap_or_default()))
 }

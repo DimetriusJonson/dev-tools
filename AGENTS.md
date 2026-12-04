@@ -28,6 +28,7 @@ No SSR: `server/src/app_router/index_router.rs` returns a static loading shell a
 - Desktop release bundle: `just build`.
 - Frontend-only release: `cargo leptos build --frontend-only --release`.
 - Focused checks: `cargo check -p server`, `cargo check -p app --target wasm32-unknown-unknown`, `cargo check -p model`.
+- `cargo test -p model` covers the template scanner in `model/src/global_vars.rs`; the app has no test suite.
 - Rebuild editor bundle after editing `codemirror/index.js`: `cd codemirror && npm install && npm run build` (writes the committed `public/codemirror.min.js`).
 
 ## Server / environment

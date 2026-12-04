@@ -26,4 +26,9 @@ tokio = { version = "1", features = ["rt-multi-thread"] }
 clap = { version = "4.6.2", features = ["derive"] }
 serde_json = "1.0"
 server = { path = "../server", default-features = false }
+model = { path = "../model" }
+# One feature set for every release target: each store is only compiled for the OS it
+# belongs to. Without a store the crate silently falls back to an in-memory mock, so the
+# features are not optional here.
+keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 

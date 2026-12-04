@@ -3,12 +3,14 @@ use leptos::prelude::*;
 use web_sys::MouseEvent;
 
 use crate::common::ui_utils::copy_to_clipboard;
-use crate::components::layout::message_banner::{Messages, show_info};
+use crate::components::layout::message_banner::{Messages, show_error, show_info};
 use crate::components::ui::button::{Button, ButtonHeight, ButtonWidth};
 use crate::domain::rest_client::model::request_info::RequestCommand;
-use crate::domain::rest_client::model::request_params::{RequestParams};
+use crate::domain::rest_client::model::request_params::RequestParams;
 use crate::domain::rest_client::model::rest_client_context::RestClientContext;
-use crate::domain::rest_client::util::curl_builder::{build_curl_bash_cmd, build_curl_win_cmd};
+use crate::domain::rest_client::util::curl_builder::{
+    build_curl_bash_cmd, build_curl_win_cmd, request_from_params,
+};
 use crate::i18n::*;
 
 #[component]
@@ -21,7 +23,33 @@ pub fn RequestRawPanel(
     let i18n = use_i18n();
     let rc_context = use_context::<RestClientContext>().expect("Failed get rc_context");
 
+    // A template is expanded on send, so a command exported from the page would carry
+    // the raw placeholder instead; and a secure value must never reach the clipboard.
+    let has_templates = move || {
+        let request = request_from_params(&params.read_untracked());
+        model::global_vars::has_template(&request.url)
+            || request.headers.iter().any(|header| {
+                model::global_vars::has_template(&header.name)
+                    || model::global_vars::has_template(&header.value)
+            })
+            || model::global_vars::has_template(&request.body)
+            || request.multipart.as_ref().is_some_and(|(fields, _)| {
+                fields.iter().any(|field| model::global_vars::has_template(&field.value))
+            })
+    };
+
+    let reject_templates = move || {
+        if has_templates() {
+            show_error(t_string!(i18n, vars_curl_unavailable).to_owned(), messages);
+            return true;
+        }
+        false
+    };
+
     let on_build_c_url = move |_| {
+        if reject_templates() {
+            return;
+        }
         let cmd = build_curl_bash_cmd(&params.read_untracked());
 
         copy_to_clipboard(&cmd);
@@ -29,6 +57,9 @@ pub fn RequestRawPanel(
     };
 
     let on_build_c_url_win = move |_| {
+        if reject_templates() {
+            return;
+        }
         let cmd = build_curl_win_cmd(&params.read_untracked());
 
         copy_to_clipboard(&cmd);
@@ -41,9 +72,9 @@ pub fn RequestRawPanel(
             match value.command() {
                 RequestCommand::CopyCUrl => {
                     if let Ok(mouse_event) = MouseEvent::new("click") {
-                        on_build_c_url(mouse_event) 
+                        on_build_c_url(mouse_event)
                     }
-                },
+                }
                 RequestCommand::CopyCUrlWin => {
                     if let Ok(mouse_event) = MouseEvent::new("click") {
                         on_build_c_url_win(mouse_event)
@@ -67,7 +98,7 @@ pub fn RequestRawPanel(
                     button_height=ButtonHeight::Custom
                     loading=move || false
                     on_click=on_build_c_url
-                    disabled=move || false
+                    disabled=move || has_templates()
                 />
                 <Button
                     title=move || t_string!(i18n, rest_client_curl_build_btn_title).to_owned()
@@ -77,9 +108,10 @@ pub fn RequestRawPanel(
                     button_height=ButtonHeight::Custom
                     loading=move || false
                     on_click=on_build_c_url_win
-                    disabled=move || false
+                    disabled=move || has_templates()
                 />
             </div>
+            <p class="text-weak">{move || t_string!(i18n, vars_raw_hint).to_string()}</p>
             <pre class="h-0 w-full whitespace-pre-wrap break-all">{request_raw}</pre>
         </div>
     }

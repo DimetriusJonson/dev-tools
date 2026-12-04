@@ -11,6 +11,10 @@ use tauri::{Url, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_log::{Target, TargetKind};
 use tauri_plugin_updater::UpdaterExt;
 
+mod secrets;
+
+pub(crate) use secrets::KeyringSecrets;
+
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 struct ServerTask(tauri::async_runtime::JoinHandle<()>);
 
@@ -48,6 +52,7 @@ fn start_backend_server(
             u64::MAX,
             vec!["127.0.0.1".to_owned()],
             true,
+            Some(std::sync::Arc::new(KeyringSecrets::new())),
         )
         .await
         .expect("Failed start server!");
