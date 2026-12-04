@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use leptos::prelude::*;
-use web_sys::HtmlElement;
+use web_sys::{HtmlElement, wasm_bindgen::JsCast};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 enum MessageBannerState {
@@ -11,12 +11,14 @@ enum MessageBannerState {
     None,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 struct MessageBannerItem {
     pub id: String,
     pub msg: String,
     pub kind: String,
-    pub state: MessageBannerState,
+    // Kept out of the list signal: a state change must re-style the node that is already
+    // mounted, otherwise the item is rebuilt mid-transition and `transitionend` never fires.
+    pub state: RwSignal<MessageBannerState>,
 }
 
 #[derive(Clone, Copy)]
@@ -34,56 +36,48 @@ pub fn MessageBanner() -> impl IntoView {
             class="pointer-events-none fixed bottom-5 left-1/2 z-[100] flex w-full max-w-md -translate-x-1/2 flex-col items-center gap-2 px-4"
             class:hidden=move || messages.0.read().is_empty()
         >
-            {
-                move || messages.0.get().into_iter()
-                .map(|msg| {
-                    let msg_state = msg.state.clone();
+            <For
+                each=move || messages.0.get()
+                key=|msg| msg.id.clone()
+                children=move |msg| {
+                    let state = msg.state;
+                    let hide_id = msg.id.to_owned();
+                    let end_id = msg.id.to_owned();
 
                     view! {
-                        <p id={format!("m_{}", msg.id)}
-                            class:messagebanner=move || msg_state == MessageBannerState::InHide
-                            class:messagebanner-show=move || msg.state == MessageBannerState::InShow
-                            on:transitionend= move |event| {
-                                let id_str = event_target::<HtmlElement>(&event).id().to_string();
-                                if let Some(pos) = id_str.find('_') {
-                                    let id = &id_str[pos + 1..];
-                                    let mut need_delete = false;
-                                    for msg in messages.0.write().iter_mut() {
-                                        if msg.id == id {
-                                            match msg.state {
-                                                MessageBannerState::InShow => msg.state = MessageBannerState::None,
-                                                MessageBannerState::InHide => need_delete = true,
-                                                MessageBannerState::None => (),
-                                            }
-                                            break;
-                                        }
-                                    }
+                        <p
+                            class:messagebanner=move || state.get() == MessageBannerState::InHide
+                            class:messagebanner-show=move || state.get() == MessageBannerState::InShow
+                            on:transitionend=move |event| {
+                                // The close button scales on hover, so its transitions bubble here too.
+                                let target = event_target::<HtmlElement>(&event);
+                                let current = event.current_target()
+                                    .and_then(|t| t.dyn_into::<HtmlElement>().ok());
+                                if Some(&target) != current.as_ref() {
+                                    return;
+                                }
 
-                                    if need_delete {
-                                        let mut new_list = messages.0.get();
-                                        new_list.retain(|m| m.id != msg.id);
-                                        messages.0.set(new_list);
+                                match state.get() {
+                                    MessageBannerState::InShow => state.set(MessageBannerState::None),
+                                    MessageBannerState::InHide => {
+                                        messages.0.update(|list| list.retain(|m| m.id != end_id));
                                     }
+                                    MessageBannerState::None => (),
                                 }
                             }
                         >
-                            <span class={format!("relative flex w-full items-center rounded-xl border px-4 py-3 text-sm font-semibold shadow-xl {}", msg_style(&msg))}>
+                            <span class={format!("pointer-events-auto relative flex w-full items-center rounded-xl border px-4 py-3 text-sm font-semibold shadow-xl {}", msg_style(&msg))}>
                                 <span class="min-w-0 flex-1 break-words px-7 text-center">{msg.msg.to_owned()}</span>
                                 <button
                                     aria-label="x"
                                     class="absolute right-2 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-md opacity-70 transition-all duration-150 hover:scale-110 hover:opacity-100 active:scale-95 cursor-pointer"
-                                    id={format!("m_{}", msg.id)}
-                                    on:click={move |event| {
-                                        let id_str = event_target::<HtmlElement>(&event).id().to_string();
-                                        if let Some(pos) = id_str.find('_') {
-                                            set_message_state(MessageBannerState::InHide, &id_str[pos + 1..], messages);
-                                        }
-                                    }}
+                                    on:click=move |_| set_message_state(MessageBannerState::InHide, &hide_id, messages)
                                 >"\u{00D7}"</button>
                             </span>
                         </p>
                     }
-                }).collect::<Vec<_>>()}
+                }
+            />
         </div>
     }
 }
@@ -117,7 +111,7 @@ fn show_message(msg: String, kind: String, active_time: Duration, messages: Mess
         id: id.to_owned(),
         msg,
         kind,
-        state: MessageBannerState::InHide,
+        state: RwSignal::new(MessageBannerState::InHide),
     });
 
     let cloned_id = id.to_owned();
@@ -133,11 +127,10 @@ fn show_message(msg: String, kind: String, active_time: Duration, messages: Mess
 }
 
 fn set_message_state(state: MessageBannerState, id: &str, messages: Messages) {
-    for msg in messages.0.write().iter_mut() {
-        if msg.id == id {
-            msg.state = state;
-            break;
-        }
+    let item_state = messages.0.read().iter().find(|m| m.id == id).map(|m| m.state);
+
+    if let Some(item_state) = item_state {
+        item_state.set(state);
     }
 }
 
