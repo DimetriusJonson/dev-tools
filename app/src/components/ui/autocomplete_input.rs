@@ -125,7 +125,7 @@ pub fn AutocompleteInput(
                                     view! {
                                         <li
                                             class="px-3 py-1.5 text-[13px] text-ink-muted hover:bg-primary hover:text-primary-ink cursor-pointer transition-colors duration-150"
-                                            class=(["bg-primary text-primary-ink"], move || focused_idx.get() == Some(index.get()))
+                                            class=(["bg-primary", "text-primary-ink"], move || focused_idx.get() == Some(index.get()))
                                             on:click=move |_| {
                                                 set_value.set(opt_clone.to_owned());
                                                 set_open.set(false);

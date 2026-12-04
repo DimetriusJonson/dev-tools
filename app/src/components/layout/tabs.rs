@@ -53,8 +53,10 @@ pub fn Tabs(
                          title=tab.title
                          class="inline-flex items-center justify-center gap-1 rounded-md px-3 py-1.5 text-sm font-bold transition-colors duration-150 disabled:opacity-50 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus cursor-pointer"
                          aria-selected=move || tab_selected.get() == idx.get()
-                         class=(["text-ink-muted hover:text-ink"], move || tab_selected.get() != idx.get())
-                         class=(["bg-surface-alt text-ink"], move || tab_selected.get() == idx.get())
+                         // One class name per entry: the class list adds each entry as a single
+                         // token, so a string with spaces is rejected by the DOM and never applies.
+                         class=(["text-ink-muted", "hover:text-ink", "hover:bg-surface-hover"], move || tab_selected.get() != idx.get())
+                         class=(["bg-surface-alt", "text-ink", "hover:bg-surface-alt-hover"], move || tab_selected.get() == idx.get())
                          on:click={let tabs = tabs2.clone();
                             move |_event| {
                                 set_tab_selected.set(idx.get());
