@@ -18,7 +18,10 @@ struct MessageBannerItem {
     pub kind: String,
     // Kept out of the list signal: a state change must re-style the node that is already
     // mounted, otherwise the item is rebuilt mid-transition and `transitionend` never fires.
-    pub state: RwSignal<MessageBannerState>,
+    // `ArcRwSignal` rather than `RwSignal`: the item is created in the caller's reactive owner
+    // (a page), so an arena signal would be disposed on navigation and setting it would panic,
+    // leaving the banner stuck forever.
+    pub state: ArcRwSignal<MessageBannerState>,
 }
 
 #[derive(Clone, Copy)]
@@ -40,14 +43,17 @@ pub fn MessageBanner() -> impl IntoView {
                 each=move || messages.0.get()
                 key=|msg| msg.id.clone()
                 children=move |msg| {
-                    let state = msg.state;
+                    let state = msg.state.clone();
+                    let state_hide = state.clone();
+                    let state_show = state.clone();
+                    let state_end = state.clone();
                     let hide_id = msg.id.to_owned();
                     let end_id = msg.id.to_owned();
 
                     view! {
                         <p
-                            class:messagebanner=move || state.get() == MessageBannerState::InHide
-                            class:messagebanner-show=move || state.get() == MessageBannerState::InShow
+                            class:messagebanner=move || state_hide.get() == MessageBannerState::InHide
+                            class:messagebanner-show=move || state_show.get() == MessageBannerState::InShow
                             on:transitionend=move |event| {
                                 // The close button scales on hover, so its transitions bubble here too.
                                 let target = event_target::<HtmlElement>(&event);
@@ -57,8 +63,10 @@ pub fn MessageBanner() -> impl IntoView {
                                     return;
                                 }
 
-                                match state.get() {
-                                    MessageBannerState::InShow => state.set(MessageBannerState::None),
+                                match state_end.get() {
+                                    MessageBannerState::InShow => {
+                                        state_end.set(MessageBannerState::None);
+                                    }
                                     MessageBannerState::InHide => {
                                         messages.0.update(|list| list.retain(|m| m.id != end_id));
                                     }
@@ -111,7 +119,7 @@ fn show_message(msg: String, kind: String, active_time: Duration, messages: Mess
         id: id.to_owned(),
         msg,
         kind,
-        state: RwSignal::new(MessageBannerState::InHide),
+        state: ArcRwSignal::new(MessageBannerState::InHide),
     });
 
     let cloned_id = id.to_owned();
@@ -127,7 +135,7 @@ fn show_message(msg: String, kind: String, active_time: Duration, messages: Mess
 }
 
 fn set_message_state(state: MessageBannerState, id: &str, messages: Messages) {
-    let item_state = messages.0.read().iter().find(|m| m.id == id).map(|m| m.state);
+    let item_state = messages.0.read().iter().find(|m| m.id == id).map(|m| m.state.clone());
 
     if let Some(item_state) = item_state {
         item_state.set(state);
