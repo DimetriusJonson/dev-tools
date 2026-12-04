@@ -65,7 +65,7 @@ pub async fn build_app_router(
         "/json",
         "/share_file",
         "/share_file/view",
-        "/compare_text",
+        "/compare",
         "/rest_client",
         "/rest_client_info",
         "/wsdl",

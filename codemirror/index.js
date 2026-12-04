@@ -1,6 +1,6 @@
 import { basicSetup } from "codemirror";
-import { EditorView, placeholder } from "@codemirror/view";
-import { EditorState, StateEffect, Compartment } from "@codemirror/state"
+import { EditorView, Decoration, placeholder } from "@codemirror/view";
+import { EditorState, StateEffect, StateField, Compartment } from "@codemirror/state"
 import { json } from "@codemirror/lang-json";
 import { xml } from "@codemirror/lang-xml";
 import { html } from "@codemirror/lang-html";
@@ -11,6 +11,43 @@ import { search } from '@codemirror/search'
 const themeCompartment = new Compartment();
 
 const editorViews = new Set();
+
+const setHighlightsEffect = StateEffect.define();
+
+// Diff marks are decorations, so the compared text itself is never rewritten. A field is
+// built per editor because a StateField instance can only be mounted once.
+function createHighlightField() {
+    return StateField.define({
+        create: () => Decoration.none,
+        update(decorations, transaction) {
+            decorations = decorations.map(transaction.changes);
+
+            for (const effect of transaction.effects) {
+                if (effect.is(setHighlightsEffect)) {
+                    const ranges = [];
+                    const length = transaction.state.doc.length;
+
+                    for (const highlight of effect.value) {
+                        const from = Math.max(0, Math.min(highlight.from, length));
+                        const to = Math.max(from, Math.min(highlight.to, length));
+
+                        if (highlight.line) {
+                            ranges.push(Decoration.line({ class: highlight.class })
+                                .range(transaction.state.doc.lineAt(from).from));
+                        } else if (to > from) {
+                            ranges.push(Decoration.mark({ class: highlight.class }).range(from, to));
+                        }
+                    }
+
+                    decorations = Decoration.set(ranges, true);
+                }
+            }
+
+            return decorations;
+        },
+        provide: (field) => EditorView.decorations.from(field)
+    });
+}
 
 // The theme switch mirrors the resolved theme into the `dark` class of <html>.
 function getSystemTheme() {
@@ -42,6 +79,7 @@ function getBaseExtensions(onDocChange, readOnly, placeholderText) {
         search({
             scrollToMatch: (range) => EditorView.scrollIntoView(range, { y: "start" })
         }),
+        createHighlightField(),
         EditorView.updateListener.of((update) => {
             if (update.docChanged) {
                 onDocChange(update.state.doc.toString());
@@ -65,8 +103,10 @@ function getExtensionsByLang(lang) {
     return extensions;
 }
 
-window.initCodeEditor = (elementId, initialValue, lang, readOnly, placeholderText, onDocChange) => {
-    const parentElement = document.getElementById(elementId);
+window.initCodeEditor = (parentElement, initialValue, lang, readOnly, placeholderText, onDocChange) => {
+    if (!parentElement) {
+        return null;
+    }
 
     let extensions = getBaseExtensions(onDocChange, readOnly, placeholderText);
     extensions.push(getExtensionsByLang(lang));
@@ -81,6 +121,12 @@ window.initCodeEditor = (elementId, initialValue, lang, readOnly, placeholderTex
         parent: parentElement
     });
     editorViews.add(editorView);
+
+    // A view built while its container is still detached from the document cannot measure
+    // anything, so measure again as soon as the browser has laid it out.
+    if (!parentElement.isConnected) {
+        requestAnimationFrame(() => editorView.requestMeasure());
+    }
 
     return editorView;
 };
@@ -99,9 +145,17 @@ window.setCodeEditorValue = (editorView, newValue) => {
 
 // RECONFIGURE
 
-window.codeEditorChangeLang = (editorView, lang, readOnly, onDocChange) => {
+window.setCodeEditorHighlights = (editorView, highlightsJson) => {
     if (editorView) {
-        let extensions = getBaseExtensions(onDocChange, readOnly);
+        editorView.dispatch({
+            effects: setHighlightsEffect.of(JSON.parse(highlightsJson))
+        });
+    }
+};
+
+window.codeEditorChangeLang = (editorView, lang, readOnly, placeholderText, onDocChange) => {
+    if (editorView) {
+        let extensions = getBaseExtensions(onDocChange, readOnly, placeholderText);
         extensions.push(getExtensionsByLang(lang));
 
         editorView.dispatch({

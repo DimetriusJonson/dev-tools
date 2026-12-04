@@ -31,8 +31,8 @@ pub fn Navbar() -> impl IntoView {
                             color=move || nav_button_color(location.pathname.get(), "/json") />
                         <ButtonLink label=move || "URL".to_owned() href="/urlEncoder".to_owned() button_width=ButtonLinkWidth::Auto
                             color=move || nav_button_color(location.pathname.get(), "/urlEncoder") />
-                        <ButtonLink label=move || t_display!(i18n, compare_btn_label).to_string() href="/compare_text".to_owned() button_width=ButtonLinkWidth::Auto
-                            color=move || nav_button_color(location.pathname.get(), "/compare_text") />
+                        <ButtonLink label=move || t_display!(i18n, compare_btn_label).to_string() href="/compare".to_owned() button_width=ButtonLinkWidth::Auto
+                            color=move || nav_button_color(location.pathname.get(), "/compare") />
                         <ButtonLink label=move || t_display!(i18n, share_file_btn_label).to_string() href="/share_file".to_owned() button_width=ButtonLinkWidth::Auto
                             color=move || nav_button_color(location.pathname.get(), "/share_file") />
                         <ButtonLink class_name="hidden md:block".to_owned() label=move || t_display!(i18n, rest_client_btn_label).to_string() href="/rest_client".to_owned() button_width=ButtonLinkWidth::Auto

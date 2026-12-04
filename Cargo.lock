@@ -153,13 +153,11 @@ dependencies = [
  "bytes",
  "console_error_panic_hook",
  "cookie",
- "difference",
  "fast_qr",
  "getset",
  "gloo-net 0.7.0",
  "gloo-storage",
  "gloo-utils 0.3.0",
- "html-escape",
  "http",
  "js-sys",
  "json-escape",
@@ -1607,12 +1605,6 @@ dependencies = [
  "rustc_version",
  "syn 2.0.119",
 ]
-
-[[package]]
-name = "difference"
-version = "2.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "524cbf6897b527295dff137cec09ecf3a05f4fddffd7dfcd1585403449e74198"
 
 [[package]]
 name = "digest"

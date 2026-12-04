@@ -11,7 +11,7 @@ use leptos_router::path;
 use crate::components::layout::message_banner::MessageBanner;
 use crate::components::layout::navbar::Navbar;
 use crate::components::ui::button_link::{ButtonLink, ButtonLinkColor};
-use crate::domain::compare_text::compare_text_page::CompareTextPage;
+use crate::domain::compare::compare_page::ComparePage;
 use crate::domain::global_vars::page::GlobalVarsPage;
 use crate::domain::json::json_page::JsonPage;
 use crate::domain::share_file::share_file_upload_page::ShareFileUploadPage;
@@ -85,7 +85,7 @@ pub fn App() -> impl IntoView {
                             <Route path=path!("/json") view=JsonPage />
                             <Route path=path!("/share_file") view=ShareFileUploadPage />
                             <Route path=path!("/share_file/view") view=ShareFileViewPage />
-                            <Route path=path!("/compare_text") view=CompareTextPage />
+                            <Route path=path!("/compare") view=ComparePage />
 
                             <Route path=path!("/rest_client") view=RestClientPage />
                             <Route path=path!("/wsdl") view=WsdlPage />

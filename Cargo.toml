@@ -52,7 +52,6 @@ gloo-storage = "0.4"
 async-stream = "0.3"
 gloo-utils = "0.3"
 js-sys = "0.3"
-html-escape = "0.2"
 urlencoding = "2.1"
 uuid = { version = "1.28", features = ["v4", "fast-rng", "js"] }
 dotenvy = { version = "0.15" }
@@ -65,7 +64,6 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 reqwest = { version = "0.13", default-features = false, features = ["stream", "rustls", "json", "cookies", "gzip"] }
 flate2 = "1.1"
 getifs = "0.7"
-difference = "2.0"
 leptos_i18n = { version = "0.6", default-features = false, features = ["csr"] }
 leptos_i18n_macro = { version = "0.2" }
 leptos_i18n_build = {version = "0.6", features = ["pretty_print"] }

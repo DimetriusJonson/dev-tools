@@ -2,7 +2,7 @@ pub mod local_store;
 pub mod theme;
 pub mod ui_utils;
 pub mod xml_processor;
-pub mod text_comparator;
+pub mod text_diff;
 pub mod constants;
 pub mod json_processor;
 pub mod curl_parser;

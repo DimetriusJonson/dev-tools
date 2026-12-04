@@ -38,9 +38,10 @@
   --danger: hsl(357deg 77% 70%);
   --danger-bg: #fee2e2;
 
-  --diff-bg: #f3f4f6;
-  --diff-mark-bg: #a5f3fc;
-  --diff-line-bg: #bbf7d0;
+  --diff-added-line-bg: rgb(34 197 94 / 0.18);
+  --diff-added-mark-bg: rgb(34 197 94 / 0.45);
+  --diff-removed-line-bg: rgb(239 68 68 / 0.18);
+  --diff-removed-mark-bg: rgb(239 68 68 / 0.45);
   --autofill-bg: rgb(147 197 253 / 0.2);
   --list-hover-bg: #eff6ff;
   --list-hover-text: #1e3a8a;
@@ -85,9 +86,10 @@ html[data-theme="dark"] {
   --danger: hsl(357deg 77% 70%);
   --danger-bg: rgb(41 5 7);
 
-  --diff-bg: rgb(48 49 54);
-  --diff-mark-bg: #164e63;
-  --diff-line-bg: #15803d;
+  --diff-added-line-bg: rgb(34 197 94 / 0.2);
+  --diff-added-mark-bg: rgb(34 197 94 / 0.42);
+  --diff-removed-line-bg: rgb(239 68 68 / 0.2);
+  --diff-removed-mark-bg: rgb(239 68 68 / 0.42);
   --autofill-bg: #f9fafb;
   --list-hover-bg: #1e3a8a;
   --list-hover-text: #dbeafe;
@@ -130,9 +132,10 @@ html[data-theme="dark"] {
   --color-danger: var(--danger);
   --color-danger-bg: var(--danger-bg);
 
-  --color-diff: var(--diff-bg);
-  --color-diff-mark: var(--diff-mark-bg);
-  --color-diff-line: var(--diff-line-bg);
+  --color-diff-added-line: var(--diff-added-line-bg);
+  --color-diff-added-mark: var(--diff-added-mark-bg);
+  --color-diff-removed-line: var(--diff-removed-line-bg);
+  --color-diff-removed-mark: var(--diff-removed-mark-bg);
   --color-autofill: var(--autofill-bg);
   --color-list-hover: var(--list-hover-bg);
   --color-list-hover-ink: var(--list-hover-text);
@@ -197,6 +200,41 @@ html[data-theme="dark"] {
     border-color: var(--border);
     color: var(--text-disabled);
   }
+}
+
+/****************** CodeMirror in a fixed-height panel *********************/
+
+/* CodeMirror sizes itself to its content, so inside a panel that has its own height the
+   editor has to be told to fill it: otherwise the panel scrolls and the line numbers
+   scroll away with the document. */
+.cm-fill .cm-editor {
+  height: 100%;
+}
+
+.cm-fill .cm-scroller {
+  overflow: auto;
+}
+
+/****************** Diff decorations *********************/
+
+/* What the compare page paints inside an editor. `!important` because CodeMirror injects
+   its theme after this file, and the theme paints the background of a line too. */
+.cm-diff-line-added {
+  background-color: var(--diff-added-line-bg) !important;
+}
+
+.cm-diff-line-removed {
+  background-color: var(--diff-removed-line-bg) !important;
+}
+
+.cm-diff-mark-added {
+  background-color: var(--diff-added-mark-bg);
+  border-radius: 2px;
+}
+
+.cm-diff-mark-removed {
+  background-color: var(--diff-removed-mark-bg);
+  border-radius: 2px;
 }
 
 /****************** Select *********************/
