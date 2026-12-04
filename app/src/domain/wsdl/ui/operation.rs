@@ -525,7 +525,7 @@ pub fn WsdlResponsePanel(
     });
 
     view! {
-        <div node_ref=response_ref class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-line bg-surface shadow-panel">
+        <div node_ref=response_ref class="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border border-line bg-surface shadow-panel">
             <Tabs
                 class_name="shrink-0 border-b border-line px-2 py-1.5".to_owned()
                 tab_selected=wsdl.res_tab.read_only()
