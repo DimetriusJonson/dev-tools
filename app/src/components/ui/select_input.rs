@@ -47,7 +47,7 @@ pub fn SelectInput(
     view! {
         <select aria-label=label_memo
             id = {name.to_owned()}
-            class={format!("border rounded-lg p-2
+            class={format!("select-input border rounded-lg p-2
         focus:outline-4
         h-8 md:h-10 {text_classes}
 
@@ -59,6 +59,7 @@ pub fn SelectInput(
         bg-white
         border-gray-300
         dark:bg-dark-bg
+        text-black
         dark:text-gray-50 
         dark:border-gray-700 
         hover:ring-gray-400

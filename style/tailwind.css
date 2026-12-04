@@ -16,6 +16,42 @@
   --font-monospace: font-family: "Inconsolata", "Hack", "SF Mono", "Roboto Mono", "Source Code Pro", "Ubuntu Mono", monospace !important;
 }
 
+/****************** Native form controls *********************/
+
+/* The palette is a class on <html>, so native controls (select popups, scrollbars)
+   have to be told which one is active: otherwise WebKitGTK on Linux keeps drawing them
+   with the OS palette, and a dark theme gets an OS-light foreground on our dark field. */
+html {
+  color-scheme: light;
+}
+
+html.dark {
+  color-scheme: dark;
+}
+
+/* A native <select> is drawn by the toolkit, which ignores `color` and `background-color`,
+   so the text of a dark-themed field is invisible. Drawing it ourselves keeps the CSS
+   palette, including the arrow. */
+select.select-input {
+  -webkit-appearance: none;
+  appearance: none;
+
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%239ca3af' stroke-width='1.6'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
+  background-position: right 0.5rem center;
+  background-repeat: no-repeat;
+  background-size: 0.8rem;
+  padding-inline-end: 1.9rem;
+}
+
+html.dark select.select-input {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23f9fafb' stroke-width='1.6'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
+}
+
+select.select-input:disabled {
+  background-image: none;
+  padding-inline-end: 0.5rem;
+}
+
 /****************** Message banner *********************/
 
 .messagebanner {
