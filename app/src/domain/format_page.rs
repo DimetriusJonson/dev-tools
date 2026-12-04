@@ -14,13 +14,12 @@ use crate::common::local_store::{get_local_store_value, set_local_store_value};
 use crate::common::ui_utils::{copy_to_clipboard, save_file_to_disk};
 use crate::components::layout::drag_splitter::DragSplitter;
 use crate::components::layout::message_banner::{Messages, show_error, show_info};
-use crate::components::ui::button::{Button, ButtonColor, ButtonHeight, ButtonLabel, ButtonWidth};
+use crate::components::ui::button::{Button, ButtonHeight, ButtonLabel, ButtonWidth};
 use crate::components::ui::checkbox_with_label::CheckboxWithLabel;
 use crate::components::ui::code_mirror_editor::CodeMirrorEditor;
 use crate::components::ui::file_input::FileInput;
-use crate::components::ui::select_input::SelectInput;
-
-use crate::components::ui::text_area::TEXTAREA_BORDER_CLASSES;
+use crate::components::ui::icon_button::{IconButton, IconButtonColor, IconButtonSize};
+use crate::components::ui::select_input::{SelectInput, SelectTextSize};
 use crate::domain::share_file::ShareStorage;
 use crate::i18n::*;
 
@@ -39,6 +38,26 @@ impl InProgressType {
 }
 
 type FormatFuncResult = Result<String, Box<dyn std::error::Error>>;
+
+/// The glyph of the format-file button: braces for JSON, an aligned block for XML.
+fn format_icon(lang: &'static str) -> impl IntoView {
+    let paths: &[&'static str] = if lang == "json" {
+        &[
+            "M8 3H7a2 2 0 0 0-2 2v4a2 2 0 0 1-2 2 2 2 0 0 1 2 2v4a2 2 0 0 0 2 2h1",
+            "M16 3h1a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2 2 2 0 0 0-2 2v4a2 2 0 0 1-2 2h-1",
+        ]
+    } else {
+        &["M4 6h16", "M4 12h10", "M4 18h13"]
+    };
+
+    view! {
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+        >
+            {paths.iter().map(|d| view! { <path d=*d ></path> }).collect::<Vec<_>>()}
+        </svg>
+    }
+}
 
 #[component]
 pub fn FormatPage(
@@ -241,55 +260,70 @@ pub fn FormatPage(
     };
 
     view! {
-        <div class="flex-1 flex flex-col md:flex-row gap-4 px-2 py-4 text-xs md:text-base">
+        <div class="flex min-h-0 flex-1 flex-col gap-3 px-3 pb-3 pt-3 text-[15px] md:flex-row">
             // LEFT SIDE
-            <div node_ref=left_panel_ref class="sm:flex-none flex flex-col md:flex-row h-[29dvh] md:h-[90dvh] gap-4">
-                <div class="md:flex-1 overflow-y-auto flex flex-col gap-4 w-full ">
-                    { move || view! {
-                        <div class=format!("md:flex-1 md:h-auto overflow-y-auto w-full resize-none {}", TEXTAREA_BORDER_CLASSES)>
-                            <CodeMirrorEditor
-                                element_id=format!("{}-src-code-editor", name)
-                                placeholder=Box::new(move || src_placeholder_memo.get())
-                                lang=code_lang.read_only()
-                                value=src
-                                set_value=set_src
-                                read_only=false
-                            />
+            <div node_ref=left_panel_ref class="sm:flex-none flex min-h-0 flex-col md:flex-row gap-3 h-[29dvh] md:h-full">
+                <section class="cm-fill flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-line bg-surface shadow-panel">
+                    <div class="flex h-11 shrink-0 items-center gap-2 px-3">
+                        <div class="min-w-0 flex-1">
+                            <FileInput node_ref=file_input_ref />
                         </div>
-                        }
-                    }
+                        <IconButton
+                            label=move || {
+                                if in_progress.get() == InProgressType::FormatFile {
+                                    t_string!(i18n, format_file_progress_label).to_owned()
+                                } else {
+                                    t_string!(i18n, format_file_btn_label).to_owned()
+                                }
+                            }
+                            color=Signal::derive(move || {
+                                if in_progress.get() == InProgressType::FormatFile {
+                                    IconButtonColor::Accent
+                                } else {
+                                    IconButtonColor::Plain
+                                }
+                            })
+                            size=IconButtonSize::Sm
+                            disabled=Signal::derive(move || in_progress.get().is_active())
+                            on_click=Callback::new(move |_| on_format_file_click(()))
+                        >
+                            {format_icon(lang)}
+                        </IconButton>
+                    </div>
 
-                    <div class="flex flex-row">
-                        <FileInput node_ref=file_input_ref />
-                        <Button
-                            title=move || "".to_owned()
-                            label=move || t_string!(i18n, format_file_btn_label).to_owned()
-                            button_width=ButtonWidth::Lg
-                            loading=move || in_progress.get() == InProgressType::FormatFile
-                            on_click=on_format_file_click
-                            disabled=move || in_progress.get().is_active()
+                    <div class="min-h-0 flex-1">
+                        <CodeMirrorEditor
+                            element_id=format!("{}-src-code-editor", name)
+                            class_name="h-full".to_owned()
+                            placeholder=Box::new(move || src_placeholder_memo.get())
+                            lang=code_lang.read_only()
+                            value=src
+                            set_value=set_src
+                            read_only=false
                         />
                     </div>
-                </div>
+                </section>
 
-                <div class="flex flex-col gap-4 items-center justify-center">
-                    <div class="flex flex-row md:flex-col gap-4">
-                        <SelectInput
-                            name="ident".to_owned()
-                            label=move || t_string!(i18n, ident_label).to_owned()
-                            not_selected_text=move || "".to_owned()
-                            options=move || {vec![
-                                (Some("2".to_owned()), t_string!(i18n, ident_option_label_2).to_owned()),
-                                (Some("3".to_owned()), t_string!(i18n, ident_option_label_3).to_owned()),
-                                (Some("4".to_owned()), t_string!(i18n, ident_option_label_4).to_owned())
-                                ]}
-                            on_change=move |value: String| {
-                                set_local_store_value(&build_store_key(name, "ident"), &value);
-                            }
-                            value=ident
-                            set_value=set_ident
-                        />
+                <div class="flex min-h-0 flex-col items-center justify-center gap-5 px-1 md:w-[232px]">
+                    <SelectInput
+                        name="ident".to_owned()
+                        label=move || t_string!(i18n, ident_label).to_owned()
+                        text_size=SelectTextSize::Base
+                        class_name="w-full".to_owned()
+                        not_selected_text=move || "".to_owned()
+                        options=move || {vec![
+                            (Some("2".to_owned()), t_string!(i18n, ident_option_label_2).to_owned()),
+                            (Some("3".to_owned()), t_string!(i18n, ident_option_label_3).to_owned()),
+                            (Some("4".to_owned()), t_string!(i18n, ident_option_label_4).to_owned())
+                            ]}
+                        on_change=move |value: String| {
+                            set_local_store_value(&build_store_key(name, "ident"), &value);
+                        }
+                        value=ident
+                        set_value=set_ident
+                    />
 
+                    <div class="flex w-full flex-col gap-4">
                         <CheckboxWithLabel
                             name="format".to_owned()
                             value=formatting
@@ -301,28 +335,30 @@ pub fn FormatPage(
                             value=unescaping
                             label=move || t_string!(i18n, unescape_label).to_owned()
                         />
-
                     </div>
 
-                    <div class="flex flex-row md:flex-col gap-4 md:gap-y-8">
-                        <Button
-                            title=move || "".to_owned()
-                            label=move || "".to_owned()
-                            label_type=ButtonLabel::RightArrow
-                            button_width=ButtonWidth::Lg
-                            loading=move || in_progress.get() == InProgressType::Process
-                            on_click=on_process_click
-                            disabled=move || in_progress.get().is_active()
-                        />
-                        <Button
-                            title=move || "".to_owned()
-                            label=move || t_string!(i18n, escape_label).to_owned()
-                            button_width=ButtonWidth::Lg
-                            loading=move || in_progress.get() == InProgressType::Escape
-                            on_click=on_escape_click
-                            disabled=move || in_progress.get().is_active()
-                        />
-                    </div>
+                    <Button
+                        title=move || "".to_owned()
+                        label=move || "".to_owned()
+                        label_type=ButtonLabel::RightArrow
+                        button_width=ButtonWidth::Custom
+                        button_height=ButtonHeight::Custom
+                        class_name="h-10 w-full".to_owned()
+                        loading=move || in_progress.get() == InProgressType::Process
+                        on_click=on_process_click
+                        disabled=move || in_progress.get().is_active()
+                    />
+
+                    <Button
+                        title=move || "".to_owned()
+                        label=move || t_string!(i18n, escape_label).to_owned()
+                        button_width=ButtonWidth::Custom
+                        button_height=ButtonHeight::Custom
+                        class_name="h-10 w-full px-3".to_owned()
+                        loading=move || in_progress.get() == InProgressType::Escape
+                        on_click=on_escape_click
+                        disabled=move || in_progress.get().is_active()
+                    />
                 </div>
             </div>
 
@@ -336,48 +372,53 @@ pub fn FormatPage(
                 default_ratio={50.0}/>
 
             // RIGHT SIDE
-            <div node_ref=right_panel_ref class="overflow-y-auto flex flex-col gap-4 h-[35dvh] md:h-[90dvh]">
-                    <div class=format!("relative flex-1 overflow-y-auto text-ink {}", TEXTAREA_BORDER_CLASSES)>
-                        { move || view! {
-                            <CodeMirrorEditor
-                                element_id=format!("{}-code-editor", name)
-                                lang=code_lang.read_only()
-                                value=dst
-                                set_value=set_dst
-                                read_only=true
-                            />
-                        }}
+            <div node_ref=right_panel_ref class="flex min-h-0 flex-col h-[35dvh] md:h-full">
+                <section class="cm-fill flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-line bg-surface shadow-panel">
+                    <div class="flex h-11 shrink-0 items-center justify-end gap-1.5 px-3">
+                        <IconButton
+                            label=move || t_string!(i18n, share_file_btn_label).to_owned()
+                            disabled=move || dst.read().is_empty()
+                            on_click=Callback::new(move |_| {
+                                share_storage.set_text(&dst.read_untracked());
+                                navigate(&format!("/share_file?mode={}", name), Default::default());
+                            })
+                        >
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+                                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+                            >
+                                <circle cx="18" cy="5" r="3"></circle>
+                                <circle cx="6" cy="12" r="3"></circle>
+                                <circle cx="18" cy="19" r="3"></circle>
+                                <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
+                                <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
+                            </svg>
+                        </IconButton>
 
-                        <div class="absolute right-1 top-[2px] flex" class:hidden=move || dst.read().is_empty()>
-                            <Button
-                                label=move || "⧉".to_owned()
-                                title=move || t_string!(i18n, copy_to_clipboard_btn_label).to_owned()
-                                class_name="text-bold w-8 px-2 text-ink-faint hover:text-primary".to_owned()
-                                button_width=ButtonWidth::Custom
-                                button_height=ButtonHeight::Custom
-                                color=ButtonColor::Custom
-                                loading=move || false
-                                on_click=on_copy_click
-                                disabled=move || in_progress.get().is_active()
-                            />
-
-                            <Button
-                                label=move || "".to_owned()
-                                title=move || t_string!(i18n, share_file_btn_label).to_owned()
-                                class_name="text-bold w-8 px-2 text-ink-faint hover:text-primary".to_owned()
-                                label_type=ButtonLabel::Share
-                                button_width=ButtonWidth::Custom
-                                button_height=ButtonHeight::Custom
-                                color=ButtonColor::Custom
-                                loading=move || false
-                                disabled=move || false
-                                on_click=move |_| {
-                                    share_storage.set_text(&dst.read_untracked());
-                                    navigate(&format!("/share_file?mode={}", name), Default::default());
-                                }
-                            />
-                        </div>
+                        <IconButton
+                            label=move || t_string!(i18n, copy_to_clipboard_btn_label).to_owned()
+                            disabled=move || dst.read().is_empty()
+                            on_click=Callback::new(on_copy_click)
+                        >
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+                                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+                            >
+                                <rect x="9" y="9" width="12" height="12" rx="2"></rect>
+                                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                            </svg>
+                        </IconButton>
                     </div>
+
+                    <div class="min-h-0 flex-1">
+                        <CodeMirrorEditor
+                            element_id=format!("{}-code-editor", name)
+                            class_name="h-full".to_owned()
+                            lang=code_lang.read_only()
+                            value=dst
+                            set_value=set_dst
+                            read_only=true
+                        />
+                    </div>
+                </section>
             </div>
         </div>
     }

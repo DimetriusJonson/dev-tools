@@ -9,101 +9,162 @@
 :root {
   color-scheme: light;
 
-  --app-bg: #ffffff;
+  --app-bg: #f5f5f5;
   --panel-bg: #ffffff;
   --panel-bg-hover: #f9fafb;
-  --panel-bg-alt: #e5e7eb;
-  --panel-bg-alt-hover: #d1d5db;
-  --panel-bg-disabled: #f3f4f6;
-  --note-bg: #f5f5f5;
-  --chrome-bg: #ffffff;
-  --chrome-bg-hover: #f3f4f6;
+  --panel-bg-alt: #f3f4f6;
+  --panel-bg-alt-hover: #e5e7eb;
+  --panel-bg-disabled: #eceef1;
+  --note-bg: #eceef1;
+  --header-bg: #e5e7eb;
 
   --text: #111827;
-  --text-muted: #374151;
+  --text-muted: #4b5563;
   --text-faint: #6b7280;
   --text-disabled: #9ca3af;
 
   --border: #d1d5db;
-  --border-hover: #9ca3af;
+  --border-strong: #9ca3af;
   --border-soft: #e5e7eb;
 
-  --focus: #818cf8;
-  --focus-outline: rgb(147 197 253 / 0.35);
+  --nav-bg: #d97706;
+  --nav-active-bg: #1f2937;
+  --nav-inactive-bg: #b45309;
+  --nav-ink: #ffffff;
 
-  --accent: hsl(39deg 90% 52%);
-  --accent-text: #000000;
+  --focus: #d97706;
+  --focus-outline: rgb(217 119 6 / 0.35);
+
+  --accent: #d97706;
+  --accent-hover: #b45309;
+  --accent-text: #ffffff;
   --link: hsl(233deg 100% 58%);
 
-  --danger: hsl(357deg 77% 70%);
+  --secondary-bg: #ffffff;
+  --secondary-hover-bg: #eceef1;
+  --secondary-text: #111827;
+
+  --danger: #dc2626;
   --danger-bg: #fee2e2;
+  --danger-ink: #b91c1c;
+
+  --toast-bg: #1f2937;
+  --toast-text: #ffffff;
+
+  --shadow: 0 18px 40px -24px rgb(17 24 39 / 0.35);
+  --nav-shadow: 0 10px 30px -20px rgb(0 0 0 / 0.8);
+  --pill-shadow: 0 10px 24px -12px rgb(0 0 0 / 0.8);
 
   --diff-added-line-bg: rgb(34 197 94 / 0.18);
   --diff-added-mark-bg: rgb(34 197 94 / 0.45);
-  --diff-removed-line-bg: rgb(239 68 68 / 0.18);
-  --diff-removed-mark-bg: rgb(239 68 68 / 0.45);
+  --diff-removed-line-bg: rgb(20 184 166 / 0.18);
+  --diff-removed-mark-bg: rgb(20 184 166 / 0.45);
   --autofill-bg: rgb(147 197 253 / 0.2);
-  --list-hover-bg: #eff6ff;
-  --list-hover-text: #1e3a8a;
+  --row-hover-bg: #f3f4f6;
+  --row-active-bg: #f3f4f6;
+  --list-hover-bg: #f3f4f6;
+  --list-hover-text: #111827;
   --dropzone-hover-bg: rgb(240 253 244 / 0.3);
   --dropzone-hover-accent: #22c55e;
   --overlay-bg: #ffffff;
-  --row-hover-bg: rgb(107 114 128 / 0.15);
-  --curl-hover-bg: rgb(14 165 233 / 0.3);
-  --curl-accent: #0ea5e9;
+  --curl-hover-bg: rgb(217 119 6 / 0.25);
+  --curl-accent: #d97706;
+
+  /* The verb of a request row: a colour that carries meaning, so it is a token rather than
+     a Tailwind shade. */
+  --method-get: #0f9d63;
+  --method-post: #b45309;
+  --method-put: #2563eb;
+  --method-patch: #7c3aed;
+  --method-delete: #dc2626;
+  --method-neutral: #6b7280;
+
+  --warning: #b45309;
+  --warning-bg: rgb(245 158 11 / 0.16);
 }
 
 html.dark,
 html[data-theme="dark"] {
   color-scheme: dark;
 
-  --app-bg: hsl(221deg 14% 9%);
-  --panel-bg: hsl(221deg 14% 9%);
-  --panel-bg-hover: #1f2937;
-  --panel-bg-alt: #1f2937;
-  --panel-bg-alt-hover: #374151;
-  --panel-bg-disabled: hsl(221deg 14% 14%);
-  --note-bg: #030712;
-  --chrome-bg: #000000;
-  --chrome-bg-hover: #111827;
+  --app-bg: #181818;
+  --panel-bg: #1e1e1e;
+  --panel-bg-hover: #242424;
+  --panel-bg-alt: #242424;
+  --panel-bg-alt-hover: #2f2f2f;
+  --panel-bg-disabled: #232323;
+  --note-bg: #262626;
+  --header-bg: #2a2a2a;
 
-  --text: #f9fafb;
-  --text-muted: #d1d5db;
-  --text-faint: #9ca3af;
-  --text-disabled: hsl(221deg 14% 53%);
+  --text: #e5e5e5;
+  --text-muted: #9ca3af;
+  --text-faint: #8a8a8a;
+  --text-disabled: #6b6b6b;
 
-  --border: #374151;
-  --border-hover: #6b7280;
-  --border-soft: #1f2937;
+  --border: #333333;
+  --border-strong: #3d3d3d;
+  --border-soft: #2a2a2a;
 
-  --focus: #818cf8;
-  --focus-outline: rgb(191 219 254 / 0.35);
+  --nav-bg: #e09f1f;
+  --nav-active-bg: #0f0f0f;
+  --nav-inactive-bg: #b0780a;
+  --nav-ink: #ffffff;
 
-  --accent: hsl(39deg 90% 52%);
-  --accent-text: #000000;
+  --focus: #e5a00d;
+  --focus-outline: rgb(229 160 13 / 0.35);
+
+  --accent: #e5a00d;
+  --accent-hover: #ffb71b;
+  --accent-text: #121212;
   --link: hsl(233deg 100% 73%);
 
-  --danger: hsl(357deg 77% 70%);
-  --danger-bg: rgb(41 5 7);
+  --secondary-bg: #ffffff;
+  --secondary-hover-bg: #ececec;
+  --secondary-text: #111111;
+
+  --danger: #f87171;
+  --danger-bg: #4c1d1d;
+  --danger-ink: #fca5a5;
+
+  --toast-bg: #f3f4f6;
+  --toast-text: #111827;
+
+  --shadow: 0 24px 60px -30px rgb(0 0 0 / 0.85);
+  --nav-shadow: 0 10px 30px -20px rgb(0 0 0 / 0.8);
+  --pill-shadow: 0 10px 24px -12px rgb(0 0 0 / 0.8);
 
   --diff-added-line-bg: rgb(34 197 94 / 0.2);
   --diff-added-mark-bg: rgb(34 197 94 / 0.42);
-  --diff-removed-line-bg: rgb(239 68 68 / 0.2);
-  --diff-removed-mark-bg: rgb(239 68 68 / 0.42);
-  --autofill-bg: #f9fafb;
-  --list-hover-bg: #1e3a8a;
-  --list-hover-text: #dbeafe;
+  --diff-removed-line-bg: rgb(20 184 166 / 0.2);
+  --diff-removed-mark-bg: rgb(20 184 166 / 0.42);
+  --autofill-bg: #e5e5e5;
+  --row-hover-bg: #242424;
+  --row-active-bg: #242424;
+  --list-hover-bg: #242424;
+  --list-hover-text: #e5e5e5;
   --dropzone-hover-bg: rgb(34 197 94 / 0.12);
   --dropzone-hover-accent: #22c55e;
-  --overlay-bg: #1f2937;
-  --row-hover-bg: rgb(107 114 128 / 0.35);
-  --curl-hover-bg: rgb(125 211 252 / 0.3);
-  --curl-accent: #7dd3fc;
+  --overlay-bg: #1e1e1e;
+  --curl-hover-bg: rgb(229 160 13 / 0.25);
+  --curl-accent: #e5a00d;
+
+  --method-get: #34d399;
+  --method-post: #fbbf24;
+  --method-put: #7dd3fc;
+  --method-patch: #c4b5fd;
+  --method-delete: #f87171;
+  --method-neutral: #9ca3af;
+
+  --warning: #fbbf24;
+  --warning-bg: rgb(229 160 13 / 0.16);
 }
 
 /* `inline` keeps the utilities pointing at the palette variables, so they follow the
    theme instead of freezing the value the theme had at build time. */
 @theme inline {
+  --font-sans: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "Cascadia Code", "Fira Code", Consolas, "Courier New", monospace;
+
   --color-app: var(--app-bg);
   --color-surface: var(--panel-bg);
   --color-surface-hover: var(--panel-bg-hover);
@@ -111,8 +172,16 @@ html[data-theme="dark"] {
   --color-surface-alt-hover: var(--panel-bg-alt-hover);
   --color-surface-disabled: var(--panel-bg-disabled);
   --color-note: var(--note-bg);
-  --color-chrome: var(--chrome-bg);
-  --color-chrome-hover: var(--chrome-bg-hover);
+  --color-header: var(--header-bg);
+
+  --color-nav: var(--nav-bg);
+  --color-nav-active: var(--nav-active-bg);
+  --color-nav-inactive: var(--nav-inactive-bg);
+  --color-nav-ink: var(--nav-ink);
+
+  --color-secondary: var(--secondary-bg);
+  --color-secondary-hover: var(--secondary-hover-bg);
+  --color-secondary-ink: var(--secondary-text);
 
   --color-ink: var(--text);
   --color-ink-muted: var(--text-muted);
@@ -120,33 +189,52 @@ html[data-theme="dark"] {
   --color-weak: var(--text-disabled);
 
   --color-line: var(--border);
-  --color-line-hover: var(--border-hover);
+  --color-line-strong: var(--border-strong);
+  --color-line-hover: var(--border-strong);
   --color-line-soft: var(--border-soft);
 
   --color-focus: var(--focus);
   --color-focus-outline: var(--focus-outline);
 
   --color-primary: var(--accent);
+  --color-primary-hover: var(--accent-hover);
   --color-primary-ink: var(--accent-text);
   --color-link: var(--link);
   --color-danger: var(--danger);
   --color-danger-bg: var(--danger-bg);
+  --color-danger-ink: var(--danger-ink);
+
+  --color-toast: var(--toast-bg);
+  --color-toast-ink: var(--toast-text);
+
+  --shadow-panel: var(--shadow);
+  --shadow-nav: var(--nav-shadow);
+  --shadow-pill: var(--pill-shadow);
 
   --color-diff-added-line: var(--diff-added-line-bg);
   --color-diff-added-mark: var(--diff-added-mark-bg);
   --color-diff-removed-line: var(--diff-removed-line-bg);
   --color-diff-removed-mark: var(--diff-removed-mark-bg);
   --color-autofill: var(--autofill-bg);
+  --color-row-hover: var(--row-hover-bg);
+  --color-row-active: var(--row-active-bg);
   --color-list-hover: var(--list-hover-bg);
   --color-list-hover-ink: var(--list-hover-text);
   --color-dropzone: var(--dropzone-hover-bg);
   --color-dropzone-accent: var(--dropzone-hover-accent);
   --color-overlay: var(--overlay-bg);
-  --color-row-hover: var(--row-hover-bg);
   --color-curl-hover: var(--curl-hover-bg);
   --color-curl: var(--curl-accent);
 
-  --font-monospace: font-family: "Inconsolata", "Hack", "SF Mono", "Roboto Mono", "Source Code Pro", "Ubuntu Mono", monospace !important;
+  --color-method-get: var(--method-get);
+  --color-method-post: var(--method-post);
+  --color-method-put: var(--method-put);
+  --color-method-patch: var(--method-patch);
+  --color-method-delete: var(--method-delete);
+  --color-method-neutral: var(--method-neutral);
+
+  --color-warning: var(--warning);
+  --color-warning-bg: var(--warning-bg);
 }
 
 /****************** Global theme styling *********************/
@@ -156,6 +244,29 @@ html[data-theme="dark"] {
   body {
     background-color: var(--app-bg);
     color: var(--text);
+  }
+
+  body {
+    font-family: var(--font-sans);
+    font-size: 15px;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  button,
+  select,
+  textarea,
+  input {
+    font: inherit;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
   }
 
   ::selection {
@@ -168,29 +279,29 @@ html[data-theme="dark"] {
   }
 
   ::-webkit-scrollbar-track {
-    background: var(--app-bg);
+    background: transparent;
   }
 
   ::-webkit-scrollbar-thumb {
-    background: var(--border-hover);
+    background: var(--border-strong);
     border: 2px solid var(--app-bg);
     border-radius: 999px;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: var(--accent);
+    background: var(--text-muted);
   }
 
   input,
   textarea,
   select {
     background-color: var(--panel-bg);
-    border-color: var(--border);
+    border-color: var(--border-strong);
     color: var(--text);
   }
 
   ::placeholder {
-    color: var(--text-faint);
+    color: var(--text-muted);
   }
 
   input:disabled,
@@ -199,6 +310,83 @@ html[data-theme="dark"] {
     background-color: var(--panel-bg-disabled);
     border-color: var(--border);
     color: var(--text-disabled);
+  }
+}
+
+/****************** Pane resizers *********************/
+
+/* A resizer paints its own line, so the drag handle stays wide while the visible rule
+   stays thin, and the rule turns to the accent while it is hovered or being dragged. */
+.resizer-v {
+  position: relative;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.resizer-v::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background-color: var(--border);
+  transition: background-color 150ms ease;
+}
+
+.resizer-v:hover::after,
+.resizer-v.active::after {
+  background-color: var(--accent);
+}
+
+.resizer-h {
+  position: relative;
+  cursor: row-resize;
+  touch-action: none;
+}
+
+.resizer-h::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 2px;
+  transform: translateY(-50%);
+  background-color: var(--border);
+  transition: background-color 150ms ease;
+}
+
+.resizer-h:hover::after,
+.resizer-h.active::after {
+  background-color: var(--accent);
+}
+
+/****************** Explorer rows *********************/
+
+/* The row a tree currently points at: the palette's own selection tint plus a bar of the
+   accent, so the chosen row reads as selected without a border that shifts its text. */
+.row-active {
+  background-color: var(--row-active-bg);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+/****************** Entrance animation *********************/
+
+.fade-in {
+  animation: fade-in 180ms ease-out;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 
@@ -254,12 +442,33 @@ select.select-input {
 }
 
 html.dark select.select-input {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23f9fafb' stroke-width='1.6'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23e5a00d' stroke-width='1.6'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
 }
 
 select.select-input:disabled {
   background-image: none;
   padding-inline-end: 0.5rem;
+}
+
+/* The locale pick sits on the amber bar, where the arrow has to be the bar's text colour
+   rather than the palette's. The tick the popup paints for the picked row is the browser's
+   accent colour, so the bar's select asks for it in white. */
+select.select-input-on-nav {
+  accent-color: #ffffff;
+
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23ffffff' stroke-width='1.6'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
+}
+
+/* Rows of the opened list stay the field's own surface; only a hovered row goes one step
+   darker, which is how the reference app reads. A browser that paints the highlight of the
+   hovered row itself follows `color-scheme`, so the palette stays neutral there too. */
+select.select-input option {
+  background-color: var(--panel-bg);
+  color: var(--text);
+}
+
+select.select-input option:hover {
+  background-color: var(--panel-bg-alt-hover);
 }
 
 /****************** Message banner *********************/
@@ -290,7 +499,7 @@ select.select-input:disabled {
   -moz-appearance: none;
   appearance: none;
 
-  accent-color: #00b3fff1;
+  accent-color: var(--accent);
   width: 99%;
   height: 0.2vw;
   margin: 0;
@@ -307,17 +516,17 @@ select.select-input:disabled {
 
 /* 1. CONTAINER BACKGROUND (Chrome, Safari, Edge) */
 .progress-container>progress::-webkit-progress-bar {
-  background-color: #00b3fff1;
+  background-color: var(--accent);
 }
 
 /* 2. PROGRESS VALUE BAR (Chrome, Safari, Edge) */
 .progress-container>progress::-webkit-progress-value {
-  background-color: #00b3fff1;
+  background-color: var(--accent);
 }
 
 /* 3. PROGRESS VALUE BAR (Firefox alternative) */
 .progress-container>progress::-moz-progress-bar {
-  background-color: #00b3fff1;
+  background-color: var(--accent);
 }
 
 /* Define the keyframe animation */

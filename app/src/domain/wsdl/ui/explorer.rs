@@ -6,9 +6,7 @@ use web_sys::HtmlElement;
 use web_sys::wasm_bindgen::JsCast;
 
 use crate::common::ui_utils::get_browser_height;
-use crate::components::ui::button::{
-    Button, ButtonColor, ButtonHeight, ButtonTextSize, ButtonWidth,
-};
+use crate::components::ui::icon_button::{IconButton, IconButtonColor};
 use crate::components::ui::select_input::{SelectInput, SelectTextSize};
 use crate::components::ui::text_input::TextInput;
 use crate::domain::rest_client::RequestPopupMenu;
@@ -144,25 +142,24 @@ pub fn WsdlProjectSelector(
                     />
 
                     <div class="relative" node_ref=menu_ref>
-                        <Button
-                            title=move || t_string!(i18n, wsdl_project_menu).to_owned()
-                            label=move || "...".to_owned()
-                            class_name="hover:bg-sky-500/80 w-8 h-5 pb-6".to_owned()
-                            button_width=ButtonWidth::Custom
-                            button_height=ButtonHeight::Custom
-                            text_size=ButtonTextSize::Sm
-                            color=ButtonColor::Custom
-                            loading=move || false
-                            disabled=move || false
-                            on_click=move |e| {
+                        <IconButton
+                            label=move || t_string!(i18n, wsdl_project_menu).to_owned()
+                            color=IconButtonColor::Plain
+                            on_click=Callback::new(move |e: ev::MouseEvent| {
                                 let target = event_target::<HtmlElement>(&e);
                                 open_menu(menu_show, set_menu_show, set_menu_bottom, &target);
-                            }
-                        />
+                            })
+                        >
+                            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                <circle cx="5" cy="12" r="1.7"></circle>
+                                <circle cx="12" cy="12" r="1.7"></circle>
+                                <circle cx="19" cy="12" r="1.7"></circle>
+                            </svg>
+                        </IconButton>
 
                         <Show when=move || menu_show.get()>
                             <RequestPopupMenu
-                                class_name="absolute right-0 top-8 z-50".to_owned()
+                                class_name="absolute right-0 top-full z-50".to_owned()
                                 is_bottom=menu_bottom
                                 items=move || vec![
                                     ("create", t_string!(i18n, wsdl_create_project), false),
@@ -245,17 +242,22 @@ pub fn WsdlOperationRow(operation: WsdlOperation) -> impl IntoView {
 
     let operation_id = operation.id.clone();
     let active_id = operation.id.clone();
+    let bold_id = operation.id.clone();
     let inactive_id = operation.id.clone();
+    let hover_id = operation.id.clone();
     let name = operation.name.clone();
 
     view! {
         <div
-            class="flex items-center gap-1 p-1 md:p-2 cursor-pointer text-sm"
-            class=(["bg-sky-500/50"], move || wsdl.operation_id.get() == active_id)
-            class=(["hover:bg-row-hover"], move || wsdl.operation_id.get() != inactive_id)
+            class="flex h-8 min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-1 text-[12px] transition-colors duration-150"
+            class=("row-active", move || wsdl.operation_id.get() == active_id)
+            class=("font-bold", move || wsdl.operation_id.get() == bold_id)
+            class=("font-medium", move || wsdl.operation_id.get() != inactive_id)
+            class=(["hover:bg-row-hover"], move || wsdl.operation_id.get() != hover_id)
             on:click=move |_| wsdl.operation_id.set(operation_id.clone())
         >
-            <span class="truncate flex-1">{name}</span>
+            <ArrowRightIcon />
+            <span class="min-w-0 flex-1 truncate text-ink">{name}</span>
         </div>
     }
 }
@@ -267,7 +269,6 @@ pub fn WsdlServiceRow(service: WsdlService) -> impl IntoView {
     let service_id = service.id.clone();
     let toggle_id = service_id.clone();
     let arrow_id = service_id.clone();
-    let show_id = service_id.clone();
 
     let operation_ids =
         service.operations.iter().map(|operation| operation.id.clone()).collect::<Vec<_>>();
@@ -275,10 +276,18 @@ pub fn WsdlServiceRow(service: WsdlService) -> impl IntoView {
     let toggle_ids = operation_ids.clone();
     let arrow_ids = operation_ids.clone();
 
+    let is_open = Signal::derive(move || {
+        let ids = &arrow_ids;
+
+        branch_open(wsdl, &arrow_id, move || {
+            holds_operation(ids, &wsdl.operation_id.get())
+        })
+    });
+
     view! {
-        <div class="text-sm">
+        <div class="flex flex-col gap-0.5">
             <div
-                class="flex items-center gap-1 p-1 md:p-2 cursor-pointer font-medium hover:bg-row-hover"
+                class="flex h-8 min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-1 font-semibold text-ink transition-colors duration-150 hover:bg-row-hover"
                 on:click=move |_| {
                     let ids = &toggle_ids;
 
@@ -287,30 +296,13 @@ pub fn WsdlServiceRow(service: WsdlService) -> impl IntoView {
                     });
                 }
             >
-                <span>
-                    {move || {
-                        let ids = &arrow_ids;
-
-                        if branch_open(wsdl, &arrow_id, move || {
-                            holds_operation(ids, &wsdl.operation_id.get())
-                        }) {
-                            "▾"
-                        } else {
-                            "▸"
-                        }
-                    }}
-                </span>
-                <span class="truncate flex-1">{service.name.clone()}</span>
+                <Chevron open=is_open />
+                <ServerIcon />
+                <span class="min-w-0 flex-1 truncate text-[12px]">{service.name.clone()}</span>
             </div>
 
-            <Show when=move || {
-                let ids = &operation_ids;
-
-                branch_open(wsdl, &show_id, move || {
-                    holds_operation(ids, &wsdl.operation_id.get())
-                })
-            }>
-                <div class="ml-2 border-l border-line/40 pl-2">
+            <Show when=move || is_open.get()>
+                <div class="ml-2 flex flex-col gap-0.5 border-l border-line pl-2">
                     {service
                         .operations
                         .iter()
@@ -339,7 +331,6 @@ pub fn WsdlFileRow(
     let file_id = file.id.clone();
     let toggle_file_id = file_id.clone();
     let arrow_file_id = file_id.clone();
-    let show_file_id = file_id.clone();
     let url = file.source_url.clone();
     let name = file.name.clone();
     let has_warning = !file.warnings.is_empty();
@@ -406,13 +397,23 @@ pub fn WsdlFileRow(
         }
     });
 
+    let is_open = Signal::derive(move || {
+        let ids = &arrow_ids;
+
+        branch_open(wsdl, &arrow_file_id, move || {
+            holds_operation(ids, &wsdl.operation_id.get())
+        })
+    });
+
+    let is_active =
+        Signal::derive(move || holds_operation(&active_ids, &wsdl.operation_id.get()));
+
     view! {
-        <div class="border-b border-line/40">
+        <div class="border-b border-line">
             <div
-                class="flex items-center gap-1 p-1 md:p-2 text-sm font-medium cursor-pointer"
-                class=(["bg-sky-500/40"], move || {
-                    holds_operation(&active_ids, &wsdl.operation_id.get())
-                })
+                class="flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md p-1 transition-colors duration-150"
+                class=("row-active", is_active)
+                class=(["hover:bg-row-hover"], move || !is_active.get())
                 on:click=move |_| {
                     let ids = &toggle_ids;
 
@@ -427,57 +428,45 @@ pub fn WsdlFileRow(
                     open_menu(menu_show, set_menu_show, set_menu_bottom, &target);
                 }
             >
-                <span>
-                    {move || {
-                        let ids = &arrow_ids;
+                <Chevron open=is_open />
+                <FileIcon />
 
-                        if branch_open(wsdl, &arrow_file_id, move || {
-                            holds_operation(ids, &wsdl.operation_id.get())
-                        }) {
-                            "▾"
-                        } else {
-                            "▸"
-                        }
-                    }}
-                </span>
-
-                <span class="truncate flex-1" title=url.clone()>
+                <span class="min-w-0 flex-1 truncate text-[13px] font-bold text-ink" title=url.clone()>
                     {name.clone()}
                 </span>
 
                 <Show when=move || has_warning>
                     <span
                         title=warning.clone()
-                        class="text-amber-400"
+                        class="shrink-0 text-primary"
                         aria-label=move || t_string!(i18n, wsdl_warnings).to_owned()
                     >
-                        "⚠"
+                        <WarningIcon />
                     </span>
                 </Show>
 
                 <div class="relative" node_ref=menu_ref on:click=move |e| e.stop_propagation()>
                     <Show when=move || holds_operation(&menu_ids, &wsdl.operation_id.get())>
-                        <Button
-                            title=move || t_string!(i18n, wsdl_file_menu).to_owned()
-                            label=move || "...".to_owned()
-                            class_name="hover:bg-sky-500/80 w-8 h-5 pb-6".to_owned()
-                            button_width=ButtonWidth::Custom
-                            button_height=ButtonHeight::Custom
-                            text_size=ButtonTextSize::Sm
-                            color=ButtonColor::Custom
-                            loading=move || false
-                            disabled=move || false
-                            on_click=move |e| {
+                        <IconButton
+                            label=move || t_string!(i18n, wsdl_file_menu).to_owned()
+                            color=IconButtonColor::Plain
+                            on_click=Callback::new(move |e: ev::MouseEvent| {
                                 e.stop_propagation();
                                 let target = event_target::<HtmlElement>(&e);
                                 open_menu(menu_show, set_menu_show, set_menu_bottom, &target);
-                            }
-                        />
+                            })
+                        >
+                            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                <circle cx="5" cy="12" r="1.7"></circle>
+                                <circle cx="12" cy="12" r="1.7"></circle>
+                                <circle cx="19" cy="12" r="1.7"></circle>
+                            </svg>
+                        </IconButton>
                     </Show>
 
                     <Show when=move || menu_show.get()>
                         <RequestPopupMenu
-                            class_name="absolute right-0 top-8 z-50".to_owned()
+                            class_name="absolute right-0 top-full z-50".to_owned()
                             is_bottom=menu_bottom
                             items=move || vec![
                                 ("execute", t_string!(i18n, wsdl_execute_file), false),
@@ -492,18 +481,18 @@ pub fn WsdlFileRow(
             </div>
 
             <Show when=move || wsdl.deleting_file.get() == file_id>
-                <div class="flex items-center gap-2 px-2 py-1 text-xs bg-amber-500/20">
-                    <span class="truncate flex-1">
+                <div class="fade-in flex items-center gap-2 rounded-md bg-warning-bg px-2 py-1.5 text-[12px]">
+                    <span class="min-w-0 flex-1 truncate text-ink">
                         {t_display!(i18n, wsdl_delete_confirm, name = name.clone()).to_string()}
                     </span>
                     <button
-                        class="text-red-400 underline"
+                        class="shrink-0 font-bold text-danger transition-colors duration-150 hover:underline"
                         on:click=move |_| on_confirm_delete.run(())
                     >
                         {t_string!(i18n, wsdl_delete_confirm_yes).to_owned()}
                     </button>
                     <button
-                        class="underline"
+                        class="shrink-0 font-semibold text-ink-muted transition-colors duration-150 hover:text-ink"
                         on:click=move |_| wsdl.deleting_file.set(String::new())
                     >
                         {t_string!(i18n, wsdl_delete_confirm_no).to_owned()}
@@ -511,14 +500,8 @@ pub fn WsdlFileRow(
                 </div>
             </Show>
 
-            <Show when=move || {
-                let ids = &operation_ids;
-
-                branch_open(wsdl, &show_file_id, move || {
-                    holds_operation(ids, &wsdl.operation_id.get())
-                })
-            }>
-                <div class="ml-2 border-l border-line/40 pl-2">
+            <Show when=move || is_open.get()>
+                <div class="ml-2 flex flex-col gap-0.5 border-l border-line pl-2">
                     {services
                         .iter()
                         .map(|service| view! { <WsdlServiceRow service=service.clone() /> })
@@ -546,8 +529,8 @@ pub fn WsdlExplorer(
     let wsdl = use_context::<WsdlContext>().expect("Failed get wsdl context");
 
     view! {
-        <div node_ref=node_ref class="flex flex-col h-full overflow-hidden ">
-            <div class="flex flex-col p-2 md:p-4 gap-y-2">
+        <div node_ref=node_ref class="flex h-full min-h-0 flex-col gap-3 overflow-hidden rounded-lg border border-line bg-surface shadow-panel">
+            <div class="flex flex-col gap-2 p-3">
                 <WsdlProjectSelector
                     on_create=on_create_project
                     on_rename=on_rename_project
@@ -559,25 +542,30 @@ pub fn WsdlExplorer(
                 <div class="flex items-center gap-1">
                     <TextInput
                         name="wsdl-filter".to_owned()
-                        class_name="flex-1 h-8 text-sm".to_owned()
+                        class_name="h-9 flex-1".to_owned()
                         placeholder=move || t_string!(i18n, wsdl_filter_placeholder).to_owned()
                         input_type="text".to_owned()
                         value=wsdl.filter.read_only()
                         set_value=wsdl.filter.write_only()
                     />
                     <Show when=move || !wsdl.filter.get().is_empty()>
-                        <button
-                            class="text-xs underline"
-                            aria-label=move || t_string!(i18n, wsdl_filter_clear).to_owned()
-                            on:click=move |_| wsdl.filter.set(String::new())
+                        <IconButton
+                            label=move || t_string!(i18n, wsdl_filter_clear).to_owned()
+                            color=IconButtonColor::Plain
+                            on_click=Callback::new(move |_| wsdl.filter.set(String::new()))
                         >
-                            "×"
-                        </button>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                                stroke-linecap="round" aria-hidden="true"
+                            >
+                                <path d="M18 6 6 18"></path>
+                                <path d="m6 6 12 12"></path>
+                            </svg>
+                        </IconButton>
                     </Show>
                 </div>
             </div>
 
-            <div class="flex-1 overflow-y-auto p-1 md:p-2">
+            <div class="flex flex-col gap-0.5 px-2 pb-2 min-h-0 flex-1 overflow-y-auto">
                 {move || {
                     let filter = wsdl.filter.read().trim().to_lowercase();
                     let files = wsdl.files.read();
@@ -603,9 +591,9 @@ pub fn WsdlExplorer(
                     if shown.is_empty() {
                         if filter.is_empty() {
                             return vec![view! {
-                                <div class="flex flex-col gap-1 px-3 py-4 text-sm text-ink-faint">
+                                <div class="flex flex-col gap-1 px-3 py-6 text-[13px] font-semibold text-ink-muted">
                                     <p>{t_string!(i18n, wsdl_no_files).to_owned()}</p>
-                                    <p class="text-xs opacity-80">
+                                    <p class="text-[11px] leading-snug">
                                         {t_string!(i18n, wsdl_empty_hint).to_owned()}
                                     </p>
                                 </div>
@@ -656,4 +644,75 @@ fn filter_service(service: &WsdlService, filter: &str) -> WsdlService {
         .cloned()
         .collect();
     shown
+}
+
+/// The tree's own expand control: it points down while the branch is open, so the state of
+/// a branch is readable without reading the label.
+#[component]
+fn Chevron(#[prop(into)] open: Signal<bool>) -> impl IntoView {
+    view! {
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+            class="h-[13px] w-[13px] shrink-0 text-ink-muted transition-transform duration-150"
+            class=("-rotate-90", move || !open.get())
+        >
+            <path d="m6 9 6 6 6-6"></path>
+        </svg>
+    }
+}
+
+/// Marks a row as an operation rather than a branch: the arrow is the only hint at that depth.
+#[component]
+fn ArrowRightIcon() -> impl IntoView {
+    view! {
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+            class="h-3 w-3 shrink-0 text-ink-muted"
+        >
+            <path d="M5 12h14"></path>
+            <path d="m12 5 7 7-7 7"></path>
+        </svg>
+    }
+}
+
+#[component]
+fn FileIcon() -> impl IntoView {
+    view! {
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+            class="h-3.5 w-3.5 shrink-0 text-ink-muted"
+        >
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <path d="M14 2v6h6"></path>
+        </svg>
+    }
+}
+
+#[component]
+fn ServerIcon() -> impl IntoView {
+    view! {
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+            class="h-[13px] w-[13px] shrink-0 text-ink-muted"
+        >
+            <rect x="2" y="3" width="20" height="8" rx="2"></rect>
+            <rect x="2" y="13" width="20" height="8" rx="2"></rect>
+            <path d="M6 7h.01"></path>
+            <path d="M6 17h.01"></path>
+        </svg>
+    }
+}
+
+#[component]
+fn WarningIcon() -> impl IntoView {
+    view! {
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+            class="h-3.5 w-3.5"
+        >
+            <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+            <path d="M12 9v4"></path>
+            <path d="M12 17h.01"></path>
+        </svg>
+    }
 }

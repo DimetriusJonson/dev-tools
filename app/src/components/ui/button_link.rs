@@ -43,20 +43,20 @@ pub fn ButtonLink(
         None => "".to_owned(),
     });
 
-    let base_classes = "rounded-3xl cursor-pointer font-medium px-4 py-1 md:py-2 h-8dvh md:h-10 justify-center items-center text-center text-sm md:text-base 
-        transition-[background-color,border-color,box-shadow,color] duration-294".to_owned();
+    let base_classes = "inline-flex shrink-0 rounded-full cursor-pointer font-semibold px-6 py-2.5 h-11 justify-center items-center text-center 
+        transition-all duration-150 hover:scale-105 active:scale-95".to_owned();
 
     let variant_classes = move || match color() {
         ButtonLinkColor::Ghost => "text-link".to_owned(),
-        ButtonLinkColor::Light => "bg-surface-alt hover:bg-surface-alt-hover text-ink".to_owned(),
-        ButtonLinkColor::Black => "bg-black hover:bg-gray-900 text-white".to_owned(),
-        ButtonLinkColor::Brown => "bg-yellow-900/80 hover:bg-yellow-700 text-gray-50".to_owned(),
-        ButtonLinkColor::Primary => "bg-primary hover:bg-primary/80 text-primary-ink".to_owned(),
+        ButtonLinkColor::Light => "bg-secondary text-secondary-ink".to_owned(),
+        ButtonLinkColor::Black => "bg-nav-active text-nav-ink shadow-pill".to_owned(),
+        ButtonLinkColor::Brown => "bg-nav-inactive text-nav-ink".to_owned(),
+        ButtonLinkColor::Primary => "bg-primary hover:bg-primary-hover text-primary-ink".to_owned(),
     };
 
     let text_size_classes = match text_size {
-        ButtonLinkTextSize::Sm => "text-sm".to_owned(),
-        ButtonLinkTextSize::Md => "text-base".to_owned(),
+        ButtonLinkTextSize::Sm => "text-[13px]".to_owned(),
+        ButtonLinkTextSize::Md => "text-[15px]".to_owned(),
     };
 
     let button_width_classes = match button_width {
@@ -103,12 +103,12 @@ pub fn ButtonIconLink(
                 ButtonIconLinkColor::Idle => None,
             }
             class=move || {
+                let active_ring = match color.get() {
+                    ButtonIconLinkColor::Active => "ring-2 ring-primary",
+                    ButtonIconLinkColor::Idle => "",
+                };
                 format!(
-                    "rounded-3xl cursor-pointer flex items-center justify-center w-10 md:w-12 h-8dvh md:h-10 transition-[background-color,color] duration-294 {}",
-                    match color.get() {
-                        ButtonIconLinkColor::Active => "bg-black hover:bg-gray-900 text-white",
-                        ButtonIconLinkColor::Idle => "bg-yellow-900/80 hover:bg-yellow-700 text-gray-50",
-                    },
+                    "rounded-full cursor-pointer flex items-center justify-center w-11 h-11 bg-nav-active text-nav-ink transition-all duration-150 hover:scale-105 active:scale-95 {active_ring}"
                 )
             }
         >

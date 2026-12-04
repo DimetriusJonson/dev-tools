@@ -4,7 +4,7 @@ use wasm_bindgen_futures::JsFuture;
 use web_sys::{HtmlInputElement, wasm_bindgen::JsCast};
 
 use crate::{
-    components::ui::button::{Button, ButtonColor, ButtonHeight, ButtonWidth},
+    components::ui::icon_button::{IconButton, IconButtonColor},
     domain::rest_client::model::{
         request_body_multipart::RequestFileRow, request_params::RequestParams,
     },
@@ -99,10 +99,12 @@ pub fn RequestBodyFilesPanel(params: ReadSignal<RequestParams>) -> impl IntoView
     };
 
     view! {
-        <div class="flex flex-col gap-y-2">
-            <div class="relative flex w-full gap-x-1 md:gap-x-2">
+        <div class="flex flex-col overflow-hidden rounded-lg border border-line bg-surface">
+            <div class="flex items-center gap-2 border-b border-line p-2">
                 <input
-                    class="border-b-2 px-1 md:px-2 h-8 outline-none bg-surface text-ink sm:min-w-36"
+                    class="h-9 min-w-0 flex-1 rounded-md border-r border-line bg-transparent px-3 \
+                        text-[13px] font-semibold text-ink outline-none placeholder:text-ink-muted \
+                        focus-visible:bg-surface-alt"
                     type="text"
                     prop:value=move || draft_name.get()
                     placeholder=move || t_string!(i18n, rest_client_multipart_part_name).to_owned()
@@ -110,19 +112,29 @@ pub fn RequestBodyFilesPanel(params: ReadSignal<RequestParams>) -> impl IntoView
                     on:input=move |event| set_draft_name.set(event_target_value(&event))
                 />
                 <label
-                    class="relative w-full flex items-center h-8 px-1 md:px-2 border-b-2 border-line cursor-pointer
-                        text-ink-muted bg-surface"
+                    class="relative flex h-9 min-w-0 flex-[2] cursor-pointer items-center rounded-md px-3 \
+                        text-[13px] text-ink hover:bg-surface-alt"
+                    class:text-danger=move || !draft_filename.get().is_empty()
                     title=move || t_string!(i18n, rest_client_multipart_pick_title).to_owned()
                 >
-                    <span class="truncate">
-                        {move || {
-                            let filename = draft_filename.get();
-                            if filename.is_empty() {
-                                t_string!(i18n, rest_client_multipart_no_file).to_owned()
-                            } else {
-                                filename
-                            }
-                        }}
+                    <span class="flex min-w-0 items-center gap-2 truncate">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+                            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+                            class="h-[15px] w-[15px] shrink-0 text-ink-muted"
+                        >
+                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                            <path d="M14 2v6h6"></path>
+                        </svg>
+                        <span class="truncate">
+                            {move || {
+                                let filename = draft_filename.get();
+                                if filename.is_empty() {
+                                    t_string!(i18n, rest_client_multipart_no_file).to_owned()
+                                } else {
+                                    filename
+                                }
+                            }}
+                        </span>
                     </span>
                     <input
                         class="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
@@ -130,19 +142,21 @@ pub fn RequestBodyFilesPanel(params: ReadSignal<RequestParams>) -> impl IntoView
                         on:change=on_draft_pick
                     />
                 </label>
-                <Button
-                    label=move || "+".to_owned()
-                    title=move || t_string!(i18n, rest_client_multipart_add_file).to_owned()
-                    class_name="absolute right-0 top-0 text-bold w-8 px-2".to_owned()
-                    button_width=ButtonWidth::Custom
-                    button_height=ButtonHeight::Custom
-                    color=ButtonColor::Success
-                    loading=move || false
-                    disabled=move || {
+                <IconButton
+                    label=move || t_string!(i18n, rest_client_multipart_add_file).to_owned()
+                    color=IconButtonColor::Accent
+                    disabled=Signal::derive(move || {
                         draft_name.read().trim().is_empty() || draft_bytes.read().is_none()
-                    }
-                    on_click=on_add
-                />
+                    })
+                    on_click=Callback::new(on_add)
+                >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+                        stroke-linecap="round" aria-hidden="true"
+                    >
+                        <path d="M12 5v14"></path>
+                        <path d="M5 12h14"></path>
+                    </svg>
+                </IconButton>
             </div>
 
             <For
@@ -191,9 +205,11 @@ pub fn RequestBodyFilesPanel(params: ReadSignal<RequestParams>) -> impl IntoView
                     };
 
                     view! {
-                        <div class="relative group flex gap-x-1 md:gap-x-2">
+                        <div class="group relative flex items-center border-b border-line">
                             <input
-                                class="border-b-2 px-1 md:px-2 h-8 outline-none bg-surface text-ink sm:min-w-36"
+                                class="h-9 min-w-0 flex-1 rounded-md border-r border-line bg-transparent px-3 \
+                                    text-[13px] font-semibold text-ink outline-none placeholder:text-ink-muted \
+                                    focus-visible:bg-surface-alt"
                                 type="text"
                                 prop:value=move || name.get()
                                 placeholder=move || t_string!(i18n, rest_client_multipart_part_name).to_owned()
@@ -201,8 +217,8 @@ pub fn RequestBodyFilesPanel(params: ReadSignal<RequestParams>) -> impl IntoView
                                 on:input=on_name_input
                             />
                             <label
-                                class="relative w-full flex items-center h-8 px-1 md:px-2 border-b-2 border-line cursor-pointer
-                                    text-ink-muted bg-surface"
+                                class="relative flex h-9 min-w-0 flex-[2] cursor-pointer items-center px-3 pr-9 \
+                                    text-[13px] text-ink hover:bg-surface-alt"
                                 class:text-danger=move || !name.get().trim().is_empty() && !loaded.get()
                                 title=move || {
                                     if !name.get().trim().is_empty() && !loaded.get() {
@@ -217,15 +233,24 @@ pub fn RequestBodyFilesPanel(params: ReadSignal<RequestParams>) -> impl IntoView
                                     }
                                 }
                             >
-                                <span class="truncate">
-                                    {move || {
-                                        let filename = filename.get();
-                                        if filename.is_empty() {
-                                            t_string!(i18n, rest_client_multipart_no_file).to_owned()
-                                        } else {
-                                            filename
-                                        }
-                                    }}
+                                <span class="flex min-w-0 items-center gap-2 truncate">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+                                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+                                        class="h-[15px] w-[15px] shrink-0 text-ink-muted"
+                                    >
+                                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                                        <path d="M14 2v6h6"></path>
+                                    </svg>
+                                    <span class="truncate">
+                                        {move || {
+                                            let filename = filename.get();
+                                            if filename.is_empty() {
+                                                t_string!(i18n, rest_client_multipart_no_file).to_owned()
+                                            } else {
+                                                filename
+                                            }
+                                        }}
+                                    </span>
                                 </span>
                                 <input
                                     class="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
@@ -233,17 +258,24 @@ pub fn RequestBodyFilesPanel(params: ReadSignal<RequestParams>) -> impl IntoView
                                     on:change=on_row_pick
                                 />
                             </label>
-                            <Button
-                                label=move || "x".to_owned()
+                            <button
+                                type="button"
                                 title=move || t_string!(i18n, rest_client_multipart_remove_file).to_owned()
-                                class_name="absolute right-0 top-0 hidden group-hover:block text-bold w-8 px-2 text-ink-faint hover:text-danger".to_owned()
-                                button_width=ButtonWidth::Custom
-                                button_height=ButtonHeight::Custom
-                                color=ButtonColor::Custom
-                                loading=move || false
-                                disabled=move || false
-                                on_click=on_remove
-                            />
+                                aria-label=move || t_string!(i18n, rest_client_multipart_remove_file).to_owned()
+                                class="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center \
+                                    rounded-md text-ink-faint opacity-0 transition-all duration-150 hover:scale-110 \
+                                    hover:text-danger focus-visible:opacity-100 group-hover:opacity-100"
+                                on:click=on_remove
+                            >
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+                                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+                                    class="h-[15px] w-[15px]"
+                                >
+                                    <path d="M3 6h18"></path>
+                                    <path d="M19 21v-2a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v2"></path>
+                                    <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                                </svg>
+                            </button>
                         </div>
                     }
                 }

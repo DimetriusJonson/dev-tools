@@ -42,7 +42,7 @@ pub fn Tabs(
         let tabs = items();
         let tabs2 = items();
         view! {
-             <nav class={format!("flex gap-x-1 {}", class_name)} aria-label="Tabs" role="tablist" aria-orientation="horizontal">
+             <nav class={format!("flex items-center gap-1 {}", class_name)} aria-label="Tabs" role="tablist" aria-orientation="horizontal">
 
                  <ForEnumerate
                      each=move || tabs.clone()
@@ -51,10 +51,10 @@ pub fn Tabs(
                  >
                      <button role="tab"
                          title=tab.title
-                         class="p-2 inline-flex flex-auto justify-center items-center gap-x-2 text-sm font-medium text-center rounded-lg disabled:opacity-50 disabled:pointer-events-none focus:outline-hidden cursor-pointer"
+                         class="inline-flex items-center justify-center gap-1 rounded-md px-3 py-1.5 text-sm font-bold transition-colors duration-150 disabled:opacity-50 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus cursor-pointer"
                          aria-selected=move || tab_selected.get() == idx.get()
-                         class=(["bg-transparent", "text-ink-muted", "hover:bg-surface-alt"], move || tab_selected.get() != idx.get())
-                         class=(["bg-surface-alt", "text-ink"], move || tab_selected.get() == idx.get())
+                         class=(["text-ink-muted hover:text-ink"], move || tab_selected.get() != idx.get())
+                         class=(["bg-surface-alt text-ink"], move || tab_selected.get() == idx.get())
                          on:click={let tabs = tabs2.clone();
                             move |_event| {
                                 set_tab_selected.set(idx.get());

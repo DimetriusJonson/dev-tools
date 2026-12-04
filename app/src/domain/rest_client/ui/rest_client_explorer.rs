@@ -103,8 +103,8 @@ pub fn RestClientExplorer(node_ref: NodeRef<Div>) -> impl IntoView {
     );
 
     view! {
-        <div node_ref=node_ref class="flex-1 max-w-40 sm:max-w-none sm:flex-none flex flex-col gap-y-0 ">
-            <div class="flex flex-col p-2 md:p-4 gap-y-2">
+        <div node_ref=node_ref class="flex-1 max-w-40 sm:max-w-none sm:flex-none flex h-full min-h-0 flex-col gap-3 overflow-hidden rounded-lg border border-line bg-surface shadow-panel">
+            <div class="flex flex-col gap-2 p-3">
                 <ProjectSelector on_delete=move |_| {
                     requests.read_untracked().iter().for_each(|r| {
                         set_stored_requests_ids(rc_context.project.read_only(), &requests.read_untracked());
@@ -116,7 +116,7 @@ pub fn RestClientExplorer(node_ref: NodeRef<Div>) -> impl IntoView {
                     <Button
                         title=move || "".to_owned()
                         label=move || t_display!(i18n, rest_client_explorer_create_request).to_string()
-                        class_name="w-full".to_owned()
+                        class_name="min-w-0 flex-1".to_owned()
                         button_width=ButtonWidth::Auto
                         loading=move || false
                         on_click=on_create_request
@@ -128,7 +128,7 @@ pub fn RestClientExplorer(node_ref: NodeRef<Div>) -> impl IntoView {
 
             </div>
 
-            <div class="flex-1 flex flex-col overflow-y-auto">
+            <div class="flex flex-col gap-0.5 px-2 pb-2 min-h-0 flex-1 overflow-y-auto">
             { move || { requests.get().into_iter()
                 .map(|request| {
                     view! {<RestClientExplorerRow request requests set_requests/>}

@@ -88,8 +88,8 @@ pub fn RequestRawPanel(
     );
 
     view! {
-        <div class="flex flex-col text-xs md:text-base overflow-auto gap-4 w-full" node_ref=node_ref>
-            <div class="flex gap-4">
+        <div class="flex min-h-0 flex-1 flex-col gap-3 p-3 w-full" node_ref=node_ref>
+            <div class="flex flex-wrap gap-2">
                 <Button
                     title=move || t_string!(i18n, rest_client_curl_build_btn_title).to_owned()
                     label=move || "cURL (Posix)".to_owned()
@@ -111,8 +111,8 @@ pub fn RequestRawPanel(
                     disabled=move || has_templates()
                 />
             </div>
-            <p class="text-weak">{move || t_string!(i18n, vars_raw_hint).to_string()}</p>
-            <pre class="h-0 w-full whitespace-pre-wrap break-all">{request_raw}</pre>
+            <p class="text-[12px] text-ink-muted">{move || t_string!(i18n, vars_raw_hint).to_string()}</p>
+            <pre class="min-h-0 flex-1 overflow-auto w-full rounded-lg border border-line bg-surface-alt p-3 text-[12px] leading-snug whitespace-pre-wrap break-all">{request_raw}</pre>
         </div>
     }
 }

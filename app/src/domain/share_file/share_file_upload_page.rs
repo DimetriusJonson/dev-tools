@@ -138,10 +138,10 @@ pub fn ShareFileUploadPage() -> impl IntoView {
     });
 
     view! {
-        <Show when=move || { mode() == "file" }>
-            {
-                view! {
-                    <div class="flex justify-center items-center w-full p-4"
+        <div class="w-full overflow-y-auto px-4 py-5 text-[15px]">
+            <div class="mx-auto flex w-full max-w-3xl flex-col gap-4">
+                <Show when=move || { mode() == "file" }>
+                    <section class="fade-in flex justify-center rounded-2xl border border-line bg-surface p-5 shadow-panel"
                         class:hidden=move || !shared_url.get().is_empty()>
                         <DragFile
                             on_drop_file=move |file| {
@@ -165,80 +165,80 @@ pub fn ShareFileUploadPage() -> impl IntoView {
                             }
                             on_paste_file=move |file| {selected_file.set(Some(file));}
                             />
-                    </div>
-                }.into_view()
-            }
-        </Show>
+                    </section>
+                </Show>
 
-        <div class="flex flex-col px-4 md:px-[30vw] py-12 gap-4 text-xs md:text-base">
-            <Show when=move || { mode() == "file" }>
-                {
-                    view! {
-                        <div class="flex" class:hidden=move || !shared_url.get().is_empty()>
+                <Show when=move || { mode() == "file" }>
+                    <section class="flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-surface p-5 shadow-panel"
+                        class:hidden=move || !shared_url.get().is_empty()>
+                        <div class="min-w-0 flex-1">
                             <FileInput node_ref=file_input_ref on:change=move |event| {
                                 let input_file = event_target::<HtmlInputElement>(&event);
                                 if let Some(files) = input_file.files() && files.length() > 0 {
                                     selected_file.set(files.get(0));
                                 }
                             }/>
-                            <Button
-                                title=move || "".to_owned()
-                                label=move || t_string!(i18n, share_file_upload_page_upload_btn_label).to_owned()
-                                button_width=ButtonWidth::Md
-                                loading=move || in_progress.get()
-                                on_click=on_upload_file_click
-                                disabled=move || in_progress.get() || selected_file.read().is_none()
-                            />
                         </div>
-                    }.into_view()
-                }
-            </Show>
+                        <Button
+                            title=move || "".to_owned()
+                            label=move || t_string!(i18n, share_file_upload_page_upload_btn_label).to_owned()
+                            button_width=ButtonWidth::Auto
+                            loading=move || in_progress.get()
+                            on_click=on_upload_file_click
+                            disabled=move || in_progress.get() || selected_file.read().is_none()
+                        />
+                    </section>
+                </Show>
 
-            <Show when=move || { mode() != "file" }>
-                {
-                    view! {
-                        <div class="flex items-center justify-center" class:hidden=move || !shared_url.get().is_empty()>
-                            <Button
-                                title=move || "".to_owned()
-                                label=move || format!("{} {}", t_string!(i18n, share_file_upload_page_upload_btn_label), mode())
-                                button_width=ButtonWidth::Auto
-                                loading=move || in_progress.get()
-                                on_click=on_upload_text_click
-                                disabled=move || in_progress.get()
-                            />
-                        </div>
-                    }.into_view()
-                }
-            </Show>
+                <Show when=move || { mode() != "file" }>
+                    <section class="flex items-center justify-center rounded-2xl border border-line bg-surface p-5 shadow-panel"
+                        class:hidden=move || !shared_url.get().is_empty()>
+                        <Button
+                            title=move || "".to_owned()
+                            label=move || format!("{} {}", t_string!(i18n, share_file_upload_page_upload_btn_label), mode())
+                            button_width=ButtonWidth::Auto
+                            loading=move || in_progress.get()
+                            on_click=on_upload_text_click
+                            disabled=move || in_progress.get()
+                        />
+                    </section>
+                </Show>
 
-            {move || custom_servers_resource.get().map(|custom_servers| {
-                    let hidden = custom_servers.is_empty() || !shared_url.get().is_empty();
-                    view! {
-                        <div class="flex items-center gap-2"
-                            class:hidden=hidden>
-                            <label for="server_addr" title=move || {t_string!(i18n, share_file_upload_page_server_addr_title).to_owned()}>{t!(i18n, share_file_upload_page_server_addr_label)}</label>
-                            <SelectInput
-                                class_name="w-full".to_owned()
-                                name={"server_addr".to_owned()}
-                                value={custom_server}
-                                set_value={set_custom_server}
-                                label=move || "Server addr".to_owned()
-                                title=Box::new(move || t_string!(i18n, share_file_upload_page_server_addr_descr).to_owned())
-                                options=move || custom_servers.clone()
-                                not_selected_text={move || t_string!(i18n, share_file_upload_page_server_addr_not_selected).to_owned()}
-                                on_change=move |_| {}
-                            />
-                        </div>
-                    }.into_view()
-                }
-            )}
+                {move || custom_servers_resource.get().map(|custom_servers| {
+                        let hidden = custom_servers.is_empty() || !shared_url.get().is_empty();
+                        view! {
+                            <section class="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface p-5 shadow-panel"
+                                class:hidden=hidden>
+                                <label for="server_addr" class="text-[13px] font-bold text-ink-muted"
+                                    title=move || {t_string!(i18n, share_file_upload_page_server_addr_title).to_owned()}
+                                >
+                                    {t!(i18n, share_file_upload_page_server_addr_label)}
+                                </label>
+                                <SelectInput
+                                    class_name="min-w-0 flex-1".to_owned()
+                                    name={"server_addr".to_owned()}
+                                    value={custom_server}
+                                    set_value={set_custom_server}
+                                    label=move || "Server addr".to_owned()
+                                    title=Box::new(move || t_string!(i18n, share_file_upload_page_server_addr_descr).to_owned())
+                                    options=move || custom_servers.clone()
+                                    not_selected_text={move || t_string!(i18n, share_file_upload_page_server_addr_not_selected).to_owned()}
+                                    on_change=move |_| {}
+                                />
+                            </section>
+                        }.into_view()
+                    }
+                )}
 
-            <Show when=move || { !shared_url.get().is_empty() }>
-                <div class="flex flex-col gap-4 items-center justify-center">
-                    <div class="flex flex-col gap-4 items-center justify-center">
-                        <div>
-                            <span class="text-white">Ссылка:</span>
-                            <span class="text-sky-500 px-2">{shared_url.get()}</span>
+                <Show when=move || { !shared_url.get().is_empty() }>
+                    <section class="fade-in flex flex-col gap-4 rounded-2xl border border-line bg-surface p-5 shadow-panel">
+                        <div class="flex min-w-0 items-center gap-2">
+                            <span class="shrink-0 text-[13px] font-bold text-ink-muted">
+                                {t!(i18n, share_file_upload_link_label)}
+                            </span>
+                            <span class="min-w-0 flex-1 truncate text-[13px] font-semibold text-link">
+                                {shared_url.get()}
+                            </span>
                         </div>
 
                         <Button
@@ -249,33 +249,28 @@ pub fn ShareFileUploadPage() -> impl IntoView {
                             on_click=on_copy_click
                             disabled=move || in_progress.get()
                         />
-                    </div>
-                    <div class="flex px-4 w-full" style="width:50%;" inner_html=qr_code_svg />
-                </div>
-            </Show>
 
-            <Show when=move || { mode() == "file" }>
-                {
-                    view! {
-                        <div class="py-4 px-4">
-                            <ul class="list-decimal [&_li]:py-1 text-ink-faint [&_b]:text-ink [&_b]:p-1">
+                        <div class="flex w-full justify-center px-4" inner_html=qr_code_svg />
+                    </section>
+                </Show>
 
-                                <li>{t!(i18n, share_file_upload_info_1, <b> = <b />)}</li>
-                                <ul class="list-disc pl-4">
-                                    <li>{t!(i18n, share_file_upload_info_2)}</li>
-                                    <li>{t!(i18n, share_file_upload_info_3)}</li>
-                                </ul>
-
-                                <li>{t!(i18n, share_file_upload_info_4, <b> = <b />)}</li>
-                                <li>{t!(i18n, share_file_upload_info_5, <b> = <b />)}</li>
-                                <li>{t!(i18n, share_file_upload_info_6)}</li>
-                                <li>{t!(i18n, share_file_upload_info_7, <b> = <b />)}</li>
+                <Show when=move || { mode() == "file" }>
+                    <section class="rounded-2xl border border-line bg-surface p-5 shadow-panel">
+                        <ul class="list-decimal space-y-1 text-[13px] leading-relaxed text-ink-muted [&_b]:font-bold [&_b]:text-ink">
+                            <li>{t!(i18n, share_file_upload_info_1, <b> = <b />)}</li>
+                            <ul class="list-disc pl-4">
+                                <li>{t!(i18n, share_file_upload_info_2)}</li>
+                                <li>{t!(i18n, share_file_upload_info_3)}</li>
                             </ul>
-                        </div>
-                    }.into_view()
-                }
-            </Show>
 
+                            <li>{t!(i18n, share_file_upload_info_4, <b> = <b />)}</li>
+                            <li>{t!(i18n, share_file_upload_info_5, <b> = <b />)}</li>
+                            <li>{t!(i18n, share_file_upload_info_6)}</li>
+                            <li>{t!(i18n, share_file_upload_info_7, <b> = <b />)}</li>
+                        </ul>
+                    </section>
+                </Show>
+            </div>
         </div>
     }
 }

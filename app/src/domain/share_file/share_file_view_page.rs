@@ -64,7 +64,7 @@ pub fn ShareFileViewPage() -> impl IntoView {
     let (code_lang, set_code_lang) = signal("text".to_owned());
 
     view! {
-        <div class="flex flex-col items-center justify-center gap-4 py-12 text-xs md:text-base ">
+        <div class="flex min-h-0 w-full flex-1 flex-col gap-3 px-4 py-4 text-[15px]">
             {move || share_info_resource.get().map(|info| {
                 info.map(|info|{
                     let is_image = info.is_image();
@@ -75,6 +75,10 @@ pub fn ShareFileViewPage() -> impl IntoView {
 
                     let dowload_and_remove_url = format!("/{}?id={}&remove=true", download_srv_name, id());
 
+                    let panel_name = file_name.clone();
+                    let alt_name = file_name.clone();
+                    let size_text = size::Size::from_bytes(info.file_size() as u64).to_string();
+
                     if info.file_size() < 100 * 1024 && let Some(lang) = get_mime_code_lang(info.mime_type()) {
                         set_code_lang.set(lang.to_owned());
                         load_text(dowload_url.to_owned(), set_text, messages);
@@ -83,33 +87,38 @@ pub fn ShareFileViewPage() -> impl IntoView {
                     }
 
                     view! {
-                        <Show when=move || { is_image }>
-                            {
-                                view! {
-                                    <div class="items-center justify-center">
-                                        <img src={format!("/{}?id={}&thumbnail=true", download_srv_name, id())} alt={info.file_name().to_owned()}/>
-                                    </div>
-                                }.into_view()
-                            }
-                        </Show>
+                        <section class="flex items-center justify-center rounded-2xl border border-line bg-surface p-6 shadow-panel"
+                            class:hidden=move || !is_image
+                        >
+                            <img class="max-h-[60dvh] max-w-full object-contain"
+                                src={format!("/{}?id={}&thumbnail=true", download_srv_name, id())}
+                                alt={alt_name.clone()}/>
+                        </section>
 
-                        <Show when=move || { !code_lang.read_untracked().is_empty() }>
-                            {
-                                view! {
-                                    <div class="min-h-0 overflow-y-auto flex flex-col gap-4 w-full h-[35dvh] md:h-[78dvh] px-4">
-                                        <CodeMirrorEditor
-                                            element_id="text-code-editor".to_owned()
-                                            lang=code_lang
-                                            value=text
-                                            set_value=set_text
-                                            read_only=true
-                                        />
-                                    </div>
-                                }.into_view()
-                            }
-                        </Show>
+                        <section class="flex min-h-0 h-[35dvh] flex-1 flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-panel md:h-[78dvh]"
+                            class:hidden=move || code_lang.read_untracked().is_empty()
+                        >
+                            <div class="flex h-12 shrink-0 items-center gap-2 px-4 text-xs font-semibold text-ink-muted">
+                                <span class="rounded-full bg-secondary px-2.5 py-1 uppercase text-secondary-ink">
+                                    {move || code_lang.get()}
+                                </span>
+                                <span class="truncate">{panel_name.clone()}</span>
+                                <span>{"\u{00b7}"}</span>
+                                <span>{size_text.clone()}</span>
+                            </div>
+                            <div class="cm-fill min-h-0 flex-1">
+                                <CodeMirrorEditor
+                                    element_id="text-code-editor".to_owned()
+                                    class_name="h-full".to_owned()
+                                    lang=code_lang
+                                    value=text
+                                    set_value=set_text
+                                    read_only=true
+                                />
+                            </div>
+                        </section>
 
-                        <div class="flex gap-4">
+                        <div class="flex flex-wrap items-center gap-2">
                             <ButtonLink label=move || t_display!(i18n, share_file_view_download_file, file_name = file_name.to_owned()).to_string() href={dowload_url.to_owned()} button_width=ButtonLinkWidth::Auto
                                 color=move || ButtonLinkColor::Primary prop:download=download_file_name />
 

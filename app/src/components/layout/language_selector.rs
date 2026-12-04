@@ -1,12 +1,19 @@
 use std::str::FromStr;
 
 use crate::{
-    common::{local_store::{get_local_store_value, set_local_store_value}, ui_utils::get_browser_language}, components::ui::select_input::SelectInput, i18n::*,
+    common::{
+        local_store::{get_local_store_value, set_local_store_value},
+        ui_utils::get_browser_language,
+    },
+    components::ui::select_input::SelectInput,
+    components::ui::select_input::SelectTextSize,
+    components::ui::select_input::SelectVariant,
+    i18n::*,
 };
 use leptos::prelude::*;
 
 #[component]
-pub fn LanguageSelector() -> impl IntoView {
+pub fn LanguageSelector(#[prop(optional)] variant: SelectVariant) -> impl IntoView {
     let i18n = use_i18n();
     let (value, set_value) = signal(i18n.get_locale_untracked().to_string());
 
@@ -25,6 +32,8 @@ pub fn LanguageSelector() -> impl IntoView {
         <SelectInput
             name="lang".to_owned()
             label=move || "lang".to_owned()
+            variant=variant
+            text_size=SelectTextSize::Base
             not_selected_text=move || "".to_owned()
             options=move || Locale::get_all().iter().map(|l| (Some(l.to_string()), l.to_string())).collect()
 

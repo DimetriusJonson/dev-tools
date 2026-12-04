@@ -17,6 +17,7 @@
     "ident_label": "Indent",
     "copy_to_clipboard_btn_label": "Copy to clipboard",
     "format_file_btn_label": "Format",
+    "format_file_progress_label": "Formatting",
     "formatting_label": "Format",
     "escape_label": "Escape",
     "unescape_label": "Unescape",
@@ -29,6 +30,7 @@
     "url_page_decode_btn_label": "Decode",
     "share_file_upload_page_copied_to_clipboard_msg": "The link has been copied to the clipboard.",
     "share_file_upload_page_upload_btn_label": "Upload",
+    "share_file_upload_link_label": "Link:",
     "loading_progress": "Loading...",
     "share_file_upload_page_server_addr_title": "Local server IP or default cloud.",
     "share_file_upload_page_server_addr_label": "Server: ",
@@ -130,6 +132,7 @@
     "rest_client_request_cancelled": "Request cancelled",
     "rest_client_result_format_title": "Format (Alt key - inverse mime type)",
     "rest_client_result_unescape_title": "Unescape (Alt key - inverse mime type)",
+    "rest_client_result_save_label": "Save",
 
     "wsdl_btn_label": "WSDL",
     "wsdl_projects_label": "Projects",

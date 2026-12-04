@@ -96,78 +96,76 @@ pub fn DragSplitter(
             && let Some(Some(target_elem)) = target_ref.try_get()
             && let Some(Some(second_target_elem)) = second_target_ref.try_get()
             && (!mobile.get_untracked() || allow_mobile)
-            && let Some(parent_elem) = target_elem.parent_element() {
-                let parent_rect = parent_elem.get_bounding_client_rect();
-                let target_rect = target_elem.get_bounding_client_rect();
+            && let Some(parent_elem) = target_elem.parent_element()
+        {
+            let parent_rect = parent_elem.get_bounding_client_rect();
+            let target_rect = target_elem.get_bounding_client_rect();
 
-                let (old_size, new_size) = if horizontal {
-                    (
-                        target_rect.height(),
-                        ((ev.client_y() as f64 - target_rect.top()) / parent_rect.height()) * 100.0,
-                    )
-                } else {
-                    (
-                        target_rect.width(),
-                        ((ev.client_x() as f64 - target_rect.left()) / parent_rect.width()) * 100.0,
-                    )
-                };
+            let (old_size, new_size) = if horizontal {
+                (
+                    target_rect.height(),
+                    ((ev.client_y() as f64 - target_rect.top()) / parent_rect.height()) * 100.0,
+                )
+            } else {
+                (
+                    target_rect.width(),
+                    ((ev.client_x() as f64 - target_rect.left()) / parent_rect.width()) * 100.0,
+                )
+            };
 
-                if allow_hidden && old_size > 0.0 && new_size < min_ratio {
-                    if (old_size - new_size) > min_ratio / 2.0 {
-                        if !target_elem.class_list().contains("hidden") {
-                            target_elem
-                                .class_list()
-                                .add_1("hidden")
-                                .expect("Failed add class 'hidden' to target");
-                        }
-                        set_size.set(0.0);
-                        set_element_size(
-                            target_elem,
-                            second_target_elem,
-                            prop_name,
-                            size.get_untracked(),
-                        );
-                        set_local_store_value(
-                            &local_store_prop_name_memo.get(),
-                            &size.get_untracked().to_string(),
-                        );
+            if allow_hidden && old_size > 0.0 && new_size < min_ratio {
+                if (old_size - new_size) > min_ratio / 2.0 {
+                    if !target_elem.class_list().contains("hidden") {
+                        target_elem
+                            .class_list()
+                            .add_1("hidden")
+                            .expect("Failed add class 'hidden' to target");
                     }
-                } else if new_size <= max_ratio && new_size >= min_ratio {
-                    if old_size == 0.0 && new_size > min_ratio / 2.0 {
-                        if target_elem.class_list().contains("hidden") {
-                            target_elem
-                                .class_list()
-                                .remove_1("hidden")
-                                .expect("Failed remove class 'hidden' from target");
-                        }
-
-                        set_element_size(target_elem, second_target_elem, prop_name, new_size);
-
-                        set_size.set(new_size);
-                        set_local_store_value(
-                            &local_store_prop_name_memo.get(),
-                            &new_size.to_string(),
-                        );
-                        return;
+                    set_size.set(0.0);
+                    set_element_size(
+                        target_elem,
+                        second_target_elem,
+                        prop_name,
+                        size.get_untracked(),
+                    );
+                    set_local_store_value(
+                        &local_store_prop_name_memo.get(),
+                        &size.get_untracked().to_string(),
+                    );
+                }
+            } else if new_size <= max_ratio && new_size >= min_ratio {
+                if old_size == 0.0 && new_size > min_ratio / 2.0 {
+                    if target_elem.class_list().contains("hidden") {
+                        target_elem
+                            .class_list()
+                            .remove_1("hidden")
+                            .expect("Failed remove class 'hidden' from target");
                     }
 
                     set_element_size(target_elem, second_target_elem, prop_name, new_size);
+
                     set_size.set(new_size);
                     set_local_store_value(&local_store_prop_name_memo.get(), &new_size.to_string());
+                    return;
                 }
+
+                set_element_size(target_elem, second_target_elem, prop_name, new_size);
+                set_size.set(new_size);
+                set_local_store_value(&local_store_prop_name_memo.get(), &new_size.to_string());
             }
+        }
     });
 
     let _ = leptos_dom::helpers::window_event_listener(ev::mouseup, move |_ev| {
         set_dragging.try_set(false);
     });
 
-    let size_classes = if horizontal { "h-1 w-full" } else { "w-1 h-full" };
+    let size_classes = if horizontal { "h-3 w-full" } else { "w-2.5 h-full" };
+    let resizer_class = if horizontal { "resizer-h" } else { "resizer-v" };
 
     view! {
-        <div node_ref=dragbar_ref class={format!("hover:bg-blue-400/50 cursor-col-resize transition delay-300 duration-300 {} {}", size_classes, class_name)}
-            class=(["bg-line-hover"], move || !dragging.get())
-            class=(["bg-blue-400/50"], move || dragging.get())
+        <div node_ref=dragbar_ref class={format!("{} {} {}", resizer_class, size_classes, class_name)}
+            class=("active", move || dragging.get())
             on:mousedown=move |e| {
                 e.prevent_default();
                 set_dragging.set(true);

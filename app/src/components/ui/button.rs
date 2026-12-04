@@ -68,32 +68,34 @@ pub fn Button(
         None => NodeRef::new(),
     };
 
-    let base_classes = "rounded-3xl font-medium justify-center items-center transition-[background-color,border-color,box-shadow,color] duration-294".to_owned();
+    let base_classes = "inline-flex select-none rounded-full font-bold justify-center items-center \
+        transition-all duration-150 focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none"
+        .to_owned();
 
     let variant_classes = match color {
-        ButtonColor::Primary => "bg-primary hover:bg-primary/80 text-primary-ink".to_owned(),
-        ButtonColor::Success => "bg-emerald-800 hover:bg-emerald-800/80 text-white".to_owned(),
-        ButtonColor::Light => "bg-surface-alt hover:bg-surface-alt-hover text-ink".to_owned(),
-        ButtonColor::Danger => "bg-red-800 hover:bg-red-800/80 text-white".to_owned(),
+        ButtonColor::Primary => "bg-primary hover:bg-primary-hover text-primary-ink".to_owned(),
+        ButtonColor::Success => "bg-emerald-600 hover:bg-emerald-500 text-white".to_owned(),
+        ButtonColor::Light => "bg-secondary hover:bg-secondary-hover text-secondary-ink".to_owned(),
+        ButtonColor::Danger => "bg-red-800 hover:bg-red-700 text-white".to_owned(),
         ButtonColor::Custom => "".to_owned(),
     };
 
     let button_width_classes = match button_width {
-        ButtonWidth::Auto => "w-auto px-2 md:px-4".to_owned(),
+        ButtonWidth::Auto => "w-auto px-3 md:px-5".to_owned(),
         ButtonWidth::OneSymbol => "w-12 px-2 md:px-4".to_owned(),
-        ButtonWidth::Md => "w-32 px-2 md:px-4".to_owned(),
-        ButtonWidth::Lg => "w-38 px-2 md:px-4".to_owned(),
+        ButtonWidth::Md => "w-32 px-3 md:px-5".to_owned(),
+        ButtonWidth::Lg => "w-38 px-3 md:px-5".to_owned(),
         ButtonWidth::Custom => "".to_owned(),
     };
 
     let button_height_classes = match button_height {
         ButtonHeight::Custom => "".to_owned(),
-        ButtonHeight::Md => "h-8dvh md:h-10 py-1 md:py-2".to_owned(),
+        ButtonHeight::Md => "h-10 md:h-11 py-1 md:py-2".to_owned(),
     };
 
     let text_size_classes = match text_size {
-        ButtonTextSize::Sm => "text-xs md:text-sm".to_owned(),
-        ButtonTextSize::Md => "text-sm md:text-base".to_owned(),
+        ButtonTextSize::Sm => "text-[13px]".to_owned(),
+        ButtonTextSize::Md => "text-[15px]".to_owned(),
     };
 
     view! {
@@ -108,8 +110,11 @@ pub fn Button(
                     _ => "".to_owned()
                 },
                 match loading_memo.get() || disabled_memo.get() {
-                    true => "cursor-not-allowed".to_owned(),
-                    false => "cursor-pointer".to_owned(),
+                    // A button that cannot be used neither lifts on hover nor dims further:
+                    // `:hover` still matches a disabled element, so the motion is left out
+                    // rather than negated.
+                    true => "cursor-not-allowed opacity-60".to_owned(),
+                    false => "cursor-pointer hover:scale-105 active:scale-95".to_owned(),
                 }, class_name)
             on:click=on_click
             on:mouseup=move |_| if let Some(button) = button_element.get() { button.blur().expect("Failed button blur"); }
@@ -148,15 +153,16 @@ fn ButtonLabel(label_memo: Memo<String>, label_type: ButtonLabel) -> impl IntoVi
                 <path d="M0 12h40"></path>
                 <path d="m38 5 7 7-7 7"></path>
             </svg>
-        }.into_any(),
+        }
+        .into_any(),
         ButtonLabel::Share => view! {
             <svg class="w-full h-4"
-                xmlns="http://w3.org" 
-                viewBox="0 0 24 24" 
-                fill="none" 
-                stroke="currentColor" 
-                stroke-width="2" 
-                stroke-linecap="round" 
+                xmlns="http://w3.org"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
                 stroke-linejoin="round"
             >
                 <circle cx="18" cy="5" r="3"></circle>
@@ -165,6 +171,7 @@ fn ButtonLabel(label_memo: Memo<String>, label_type: ButtonLabel) -> impl IntoVi
                 <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
                 <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
             </svg>
-        }.into_any(),
+        }
+        .into_any(),
     }
 }

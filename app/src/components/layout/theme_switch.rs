@@ -3,9 +3,9 @@ use crate::i18n::*;
 use leptos::{html, prelude::*};
 
 const BUTTON_CLASSES: &str =
-    "rounded-3xl cursor-pointer font-medium flex items-center justify-center
-    w-10 md:w-12 h-8dvh md:h-10 bg-chrome hover:bg-chrome-hover text-ink
-    transition-[background-color,color] duration-294";
+    "rounded-full cursor-pointer font-medium flex items-center justify-center
+    w-11 h-11 bg-nav-active text-nav-ink
+    transition-all duration-150 hover:scale-105 active:scale-95";
 
 #[component]
 pub fn ThemeSwitch(#[prop(optional)] class_name: String) -> impl IntoView {

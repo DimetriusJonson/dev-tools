@@ -40,11 +40,13 @@ pub fn App() -> impl IntoView {
 
         // content for this welcome page
         <Router>
-            <div class="flex flex-col h-dvh">
+            <div class="flex h-screen flex-col overflow-hidden bg-app">
+                // Provides the toast context to every page, so it has to be an ancestor of
+                // `<main>` rather than a later sibling.
                 <MessageBanner />
 
                 <Navbar />
-                <main class="flex flex-col flex-1 overflow-auto bg-app">
+                <main class="flex min-h-0 flex-1 flex-col overflow-auto bg-app">
 
                     <ErrorBoundary fallback=move |errors| {
                         let errors_clear = errors.clone();

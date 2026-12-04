@@ -17,6 +17,7 @@
     "ident_label": "Отступ",
     "copy_to_clipboard_btn_label": "Скопировать в буфер обмена",
     "format_file_btn_label": "Форматировать",
+    "format_file_progress_label": "Форматирование",
     "formatting_label": "Форматировать",
     "escape_label": "Экранировать",
     "unescape_label": "Деэкранировать",
@@ -29,6 +30,7 @@
     "url_page_decode_btn_label": "Декодировать",
     "share_file_upload_page_copied_to_clipboard_msg": "Ссылка скопирована в буфер обмена.",
     "share_file_upload_page_upload_btn_label": "Загрузить",
+    "share_file_upload_link_label": "Ссылка:",
     "loading_progress": "Загрузка...",
     "share_file_upload_page_server_addr_title": "IP локального сервера или по умолчанию облако.",
     "share_file_upload_page_server_addr_label": "Сервер: ",
@@ -129,6 +131,7 @@
     "rest_client_request_cancelled": "Запрос отменен",
     "rest_client_result_format_title": "Форматировать (Alt - инвертировать тип данных)",
     "rest_client_result_unescape_title": "Деэкранировать (Alt - инвертировать тип данных)",
+    "rest_client_result_save_label": "Сохранять",
 
     "wsdl_btn_label": "WSDL",
     "wsdl_projects_label": "Проекты",

@@ -4,7 +4,8 @@ use leptos::task::spawn_local;
 use crate::common::local_store::{get_local_store_value, set_local_store_value};
 use crate::common::ui_utils::copy_to_clipboard;
 use crate::components::layout::message_banner::{Messages, show_error, show_info};
-use crate::components::ui::button::{Button, ButtonColor, ButtonHeight, ButtonWidth};
+use crate::components::ui::button::{Button, ButtonHeight, ButtonWidth};
+use crate::components::ui::icon_button::IconButton;
 use crate::components::ui::text_area::TextArea;
 use crate::i18n::use_i18n;
 use crate::i18n::*;
@@ -58,10 +59,10 @@ pub fn UrlEncoderPage() -> impl IntoView {
     };
 
     view! {
-        <div class="flex-1 flex flex-col gap-4 px-2 py-4 text-xs md:text-base">
+        <div class="flex min-h-0 flex-1 flex-col gap-3 px-3 pb-3 pt-3 text-[15px]">
             <TextArea
                 name="url".to_owned()
-                class_name="flex-1 h-[27dvh] h-auto overflow-y-auto w-full resize-none".to_owned()
+                class_name="h-[27dvh] w-full shrink-0 resize-none md:h-[34dvh]".to_owned()
                 placeholder=move || t_string!(i18n, url_page_src_placeholder).to_owned()
                 value=url
                 set_value=set_url
@@ -70,11 +71,13 @@ pub fn UrlEncoderPage() -> impl IntoView {
                 }
             />
 
-            <div class="flex gap-4 items-center justify-center">
+            <div class="flex shrink-0 items-center justify-center gap-4">
                 <Button
                     title=move || "".to_owned()
                     label=move || t_string!(i18n, url_page_encode_btn_label).to_owned()
-                    button_width=ButtonWidth::Lg
+                    button_width=ButtonWidth::Custom
+                    button_height=ButtonHeight::Custom
+                    class_name="h-12 px-8".to_owned()
                     loading=move || in_progress.get() == InProgressType::Encode
                     on_click=on_encode_click
                     disabled=move || in_progress.get().is_active()
@@ -82,35 +85,35 @@ pub fn UrlEncoderPage() -> impl IntoView {
                 <Button
                     title=move || "".to_owned()
                     label=move || t_string!(i18n, url_page_decode_btn_label).to_owned()
-                    button_width=ButtonWidth::Lg
+                    button_width=ButtonWidth::Custom
+                    button_height=ButtonHeight::Custom
+                    class_name="h-12 px-8".to_owned()
                     loading=move || in_progress.get() == InProgressType::Decode
                     on_click=on_decode_click
                     disabled=move || in_progress.get().is_active()
                 />
             </div>
 
-            <div class="relative flex-1 min-h-0 overflow-y-auto flex flex-col gap-4 w-full">
-                { move || view! {
-                    <div class="flex-1 min-h-0 overflow-y-auto text-ink px-3 py-2 rounded-md shadow-inner border bg-surface border-line">
-                        <pre class="whitespace-pre-wrap wrap-break-word break-all"><code>{dst_url}</code></pre>
+            <section class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-line bg-surface shadow-panel">
+                <div class="flex h-11 shrink-0 items-center justify-end gap-1.5 px-3">
+                    <IconButton
+                        label=move || t_string!(i18n, copy_to_clipboard_btn_label).to_owned()
+                        disabled=move || dst_url.read().is_empty()
+                        on_click=Callback::new(on_copy_click)
+                    >
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+                            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+                        >
+                            <rect x="9" y="9" width="12" height="12" rx="2"></rect>
+                            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                        </svg>
+                    </IconButton>
+                </div>
 
-                        <Button
-                            label=move || "⧉".to_owned()
-                            title=move || t_string!(i18n, copy_to_clipboard_btn_label).to_owned()
-                            class_name="absolute right-1 top-4 text-bold w-8 text-ink-faint hover:text-primary z-1000".to_owned()
-                            button_width=ButtonWidth::Custom
-                            button_height=ButtonHeight::Custom
-                            color=ButtonColor::Custom
-                            loading=move || false
-                            disabled=move || in_progress.get().is_active()
-                            on_click=on_copy_click
-                        />
-
-                    </div>
-                    }
-                }
-
-            </div>
+                <div class="min-h-0 flex-1 overflow-y-auto px-4 py-3 font-mono text-ink">
+                    <pre class="whitespace-pre-wrap wrap-break-word break-all"><code>{dst_url}</code></pre>
+                </div>
+            </section>
         </div>
     }
 }

@@ -15,19 +15,19 @@ pub fn RequestBodyMultipartPanel(params: ReadSignal<RequestParams>) -> impl Into
     let tab_files_ref = NodeRef::<Div>::new();
 
     view! {
-        <div class="flex flex-col gap-4">
-            <Tabs class_name="".to_owned()
+        <div class="flex min-h-0 flex-col">
+            <Tabs class_name="shrink-0 px-2 pt-2".to_owned()
                 tab_selected=params.read_untracked().multipart_tab() set_tab_selected=params.read_untracked().set_multipart_tab()
                 items=move || vec![
                     TabItem::new_simple(t_string!(i18n, rest_client_multipart_fields_tab), tab_fields_ref),
                     TabItem::new_simple(t_string!(i18n, rest_client_multipart_files_tab), tab_files_ref),
                 ] />
 
-            <div node_ref=tab_fields_ref class="flex flex-col gap-y-2">
+            <div node_ref=tab_fields_ref class="min-h-0 flex-1 p-2">
                 <RequestBodyMultipartFieldsPanel params />
             </div>
 
-            <div node_ref=tab_files_ref class="flex flex-col gap-y-2">
+            <div node_ref=tab_files_ref class="min-h-0 flex-1 p-2">
                 <RequestBodyFilesPanel params />
             </div>
         </div>

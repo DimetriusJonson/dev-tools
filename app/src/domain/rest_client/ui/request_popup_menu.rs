@@ -8,20 +8,22 @@ pub fn RequestPopupMenu(
     #[prop(into)] on_selected: Callback<(&'static str, &'static str)>,
 ) -> impl IntoView {
     view! {
-        <div class={format!("flex flex-col bg-overlay rounded-xl shadow-2xl text-ink w-fit h-fit whitespace-nowrap p-2 items-center {}", class_name)}
+        <div class={format!("flex w-fit flex-col items-center gap-px whitespace-nowrap rounded-lg border border-line bg-surface p-1 shadow-2xl {}", class_name)}
             class=(["-translate-y-full"], move || is_bottom.get())
         >
-            {move || 
+            {move ||
                 items().into_iter()
                   .map(|item| {
                     view! {
-                        <div class="hover:bg-sky-500/50 cursor-pointer p-2 w-full"
+                        <button type="button"
+                            class="w-full rounded-md px-3 py-2 text-left text-sm font-semibold text-ink
+                                transition-colors duration-150 hover:bg-primary hover:text-primary-ink cursor-pointer"
                             class=(["border-b", "border-line"], move || item.2)
                             on:click=move |_| {
                                 on_selected.run((item.0, item.1));
                             }>
                             {item.1}
-                        </div>
+                        </button>
                     }
                 }).collect::<Vec<_>>()
             }

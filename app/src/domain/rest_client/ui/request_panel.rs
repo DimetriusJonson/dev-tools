@@ -30,18 +30,18 @@ pub fn RequestPanel(node_ref: NodeRef<Div>) -> impl IntoView {
     create_params_watchers(params, rc_context.clone());
 
     view! {
-        <div node_ref=node_ref class="flex-1 flex">
-            <div class="flex-1 flex items-center justify-center"
+        <div node_ref=node_ref class="flex min-h-0 min-w-0 flex-1 flex-col">
+            <div class="fade-in flex min-h-0 flex-1 flex-col items-center justify-center gap-3 rounded-lg border border-line bg-surface px-6 text-center shadow-panel"
                 class:hidden=move || { rc_context.request.read().id() > 0 }>
-                {t!(i18n, rest_client_request_not_selected_msg)}
+                <p class="text-[15px] font-semibold text-ink">{t!(i18n, rest_client_request_not_selected_msg)}</p>
             </div>
 
-            <div class="flex-1 overflow-y-auto flex flex-col gap-2 px-2 py-4 text-xs md:text-base"
+            <div class="flex min-h-0 flex-1 flex-col"
                 class:hidden=move || { rc_context.request.read().id() == 0 }
                 >
                 <RequestParamsUrl params set_response=response.write_only() />
 
-                <div class="flex-1 overflow-y-auto flex flex-col md:flex-row gap-2 text-xs md:text-base">
+                <div class="flex min-h-0 flex-1 flex-col gap-2 md:flex-row">
                     <RequestParamsPanel node_ref=params_ref params />
 
                     <DragSplitter

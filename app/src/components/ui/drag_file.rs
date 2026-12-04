@@ -11,14 +11,12 @@ pub fn DragFile(
     let (img_url, set_img_url) = signal("".to_owned());
 
     view! {
-        <div class="w-full max-w-md ">
-            <div id="dropZone" class="w-full h-52 border-2 border-dashed border-dropzone-accent rounded-xl flex flex-col justify-center items-center
-                transition-all duration-300 ease-in-out cursor-pointer
-                bg-surface
-                hover:bg-dropzone
-
-                text-dropzone-accent
-                "
+        <div class="mx-auto w-full max-w-md">
+            <div id="dropZone" class="flex min-h-44 w-full cursor-pointer flex-col items-center justify-center
+                gap-3 rounded-xl border-2 border-dashed border-line-strong bg-app px-5 py-6 text-center
+                transition-all duration-150 ease-in-out
+                hover:border-primary hover:bg-dropzone
+                active:scale-[0.99] hover:scale-[1.01]"
 
                 on:dragenter=active_drop_zone_handler
                 on:dragover=active_drop_zone_handler
@@ -46,15 +44,17 @@ pub fn DragFile(
                 <Show
                     when=move || { img_url.get().is_empty() }
                     fallback=move || view! {
-                        <img class="w-full h-full object-contain" src=img_url></img>
+                        <img class="max-h-44 w-full object-contain" src=img_url></img>
                     }
                 >
-                    <svg id="dragImage" class="w-12 h-12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-                        <polyline points="17 8 12 3 7 8"></polyline>
-                        <line x1="12" y1="3" x2="12" y2="15"></line>
-                    </svg>
-                    <div id="dragText" class="mt-3 text-ink-muted text-base font-medium text-center">
+                    <span class="flex h-11 w-11 items-center justify-center rounded-xl bg-secondary text-secondary-ink">
+                        <svg id="dragImage" class="h-[22px] w-[22px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                            <polyline points="17 8 12 3 7 8"></polyline>
+                            <line x1="12" y1="3" x2="12" y2="15"></line>
+                        </svg>
+                    </span>
+                    <div id="dragText" class="text-[13px] font-semibold text-ink-muted text-center">
                         <p>{t!(i18n, drag_file_descr_1)}</p>
                         <p>{t!(i18n, drag_file_descr_2)}</p>
                     </div>

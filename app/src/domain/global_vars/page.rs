@@ -256,26 +256,42 @@ pub fn GlobalVarsPage() -> impl IntoView {
     };
 
     view! {
-        <section class="container mx-auto pt-8 px-2 flex flex-col gap-4">
-            <div>
-                <h1 class="text-2xl font-semibold text-ink">
-                    {move || t_string!(i18n, vars_title).to_string()}
-                </h1>
-                <p class="text-weak">{move || t_string!(i18n, vars_description).to_string()}</p>
-            </div>
+        <section class="mx-auto flex w-full max-w-5xl flex-col gap-3 px-4 py-4 text-[15px]">
+            <section class="fade-in flex flex-col gap-4 rounded-2xl border border-line bg-surface p-5 shadow-panel sm:flex-row sm:items-center sm:justify-between">
+                <div class="flex min-w-0 items-center gap-4">
+                    <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-ink">
+                        <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                            stroke-linecap="round" stroke-linejoin="round"
+                        >
+                            <path d="M8 3H7a2 2 0 0 0-2 2v3a2 2 0 0 1-2 2 2 2 0 0 1 2 2v3a2 2 0 0 0 2 2h1"></path>
+                            <path d="M16 3h1a2 2 0 0 1 2 2v3a2 2 0 0 0 2 2 2 2 0 0 0-2 2v3a2 2 0 0 1-2 2h-1"></path>
+                        </svg>
+                    </span>
+                    <div class="min-w-0">
+                        <h1 class="text-xl font-bold text-ink">
+                            {move || t_string!(i18n, vars_title).to_string()}
+                        </h1>
+                        <p class="mt-1 max-w-2xl text-[13px] leading-relaxed text-ink-muted">
+                            {move || t_string!(i18n, vars_description).to_string()}
+                        </p>
+                    </div>
+                </div>
+            </section>
 
             <Show when=move || loaded.get() && rows.get().is_empty()>
-                <p class="text-weak">{move || t_string!(i18n, vars_empty).to_string()}</p>
+                <p class="rounded-2xl border border-line bg-surface px-4 py-3 text-[13px] text-ink-muted">
+                    {move || t_string!(i18n, vars_empty).to_string()}
+                </p>
             </Show>
 
-            <div class="rounded-lg border border-line overflow-x-auto">
-                <table class="w-full text-sm md:text-base">
-                    <thead class="text-left text-weak">
-                        <tr class="border-b border-line">
-                            <th class="px-2 md:px-3 py-2 w-10"></th>
-                            <th class="px-2 md:px-3 py-2">{move || t_string!(i18n, vars_name).to_string()}</th>
-                            <th class="px-2 md:px-3 py-2">{move || t_string!(i18n, vars_value).to_string()}</th>
-                            <th class="px-2 md:px-3 py-2 w-40"></th>
+            <div class="overflow-x-auto rounded-2xl border border-line bg-surface shadow-panel">
+                <table class="w-full text-[13px]">
+                    <thead class="text-left">
+                        <tr class="border-b border-line bg-surface-alt">
+                            <th class="px-3 py-2 w-12"></th>
+                            <th class="px-3 py-2 text-[12px] font-bold uppercase text-ink-faint">{move || t_string!(i18n, vars_name).to_string()}</th>
+                            <th class="px-3 py-2 text-[12px] font-bold uppercase text-ink-faint">{move || t_string!(i18n, vars_value).to_string()}</th>
+                            <th class="px-3 py-2 w-40"></th>
                         </tr>
                     </thead>
                     <tbody>
@@ -290,13 +306,13 @@ pub fn GlobalVarsPage() -> impl IntoView {
                 </table>
             </div>
 
-            <div class="flex flex-col md:flex-row gap-2 items-start md:items-center">
+            <div class="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface p-4 shadow-panel">
                 <Show when=move || secures.get()>
                     <LockToggle secure=draft_secure title=move || t_string!(i18n, vars_secure_hint).to_string() />
                 </Show>
                 <TextInput
                     name="new-var-name".to_owned()
-                    class_name="sm:min-w-56".to_owned()
+                    class_name="h-10 min-w-48 flex-1 rounded-md px-3 text-[13px] font-semibold".to_owned()
                     input_type="text".to_owned()
                     placeholder=move || t_string!(i18n, vars_name_placeholder).to_string()
                     value=draft_name
@@ -305,7 +321,7 @@ pub fn GlobalVarsPage() -> impl IntoView {
                 />
                 <TextInput
                     name="new-var-value".to_owned()
-                    class_name="w-full".to_owned()
+                    class_name="h-10 w-full flex-[2] rounded-md px-3 text-[13px]".to_owned()
                     input_type="text".to_owned()
                     placeholder=move || t_string!(i18n, vars_value_placeholder).to_string()
                     value=draft_value
@@ -328,11 +344,13 @@ pub fn GlobalVarsPage() -> impl IntoView {
             </div>
 
             <Show when=move || !draft_error.get().is_empty()>
-                <p class="text-danger text-sm" role="alert">{move || draft_error.get()}</p>
+                <p class="rounded-lg bg-danger-bg px-3 py-2 text-[13px] font-semibold text-danger" role="alert">
+                    {move || draft_error.get()}
+                </p>
             </Show>
 
             <Show when=move || !secures.get()>
-                <p class="text-weak text-sm">
+                <p class="text-[13px] text-ink-muted">
                     {move || t_string!(i18n, vars_plain_only_hint).to_string()}
                 </p>
             </Show>
@@ -352,6 +370,7 @@ fn LockToggle(
             color=move || {
                 if secure.get() { IconButtonColor::Accent } else { IconButtonColor::Plain }
             }
+            size=IconButtonSize::Sm
             pressed=Signal::derive(move || secure.get())
             on_click=Callback::new(move |_| secure.set(!secure.get_untracked()))>
             {move || lock_icon(secure.get())}
@@ -524,12 +543,12 @@ fn VarTableRow(row: VarRow, ui: VarsUi) -> impl IntoView {
     };
 
     view! {
-        <tr class="border-b border-line-soft align-top">
-            <td class="px-2 md:px-3 py-2">
+        <tr class="border-b border-line-soft align-middle transition-colors duration-150 last:border-b-0 hover:bg-row-hover">
+            <td class="px-3 py-2">
                 <Show
                     when=move || ui.secures.get()
                     fallback=move || view! {
-                        <span class="inline-flex h-8 w-8 items-center justify-center text-weak" aria-hidden="true">
+                        <span class="inline-flex h-8 w-8 items-center justify-center text-ink-faint" aria-hidden="true">
                             {move || lock_icon(initial_secure)}
                         </span>
                     }
@@ -543,6 +562,7 @@ fn VarTableRow(row: VarRow, ui: VarsUi) -> impl IntoView {
                                 IconButtonColor::Plain
                             }
                         }
+                        size=IconButtonSize::Sm
                         pressed=Signal::derive(move || secure_signal.get())
                         on_click=Callback::new(move |_| on_lock.run(()))>
                         {move || lock_icon(secure_signal.get())}
@@ -550,10 +570,10 @@ fn VarTableRow(row: VarRow, ui: VarsUi) -> impl IntoView {
                 </Show>
             </td>
 
-            <td class="px-2 md:px-3 py-2">
+            <td class="px-3 py-2">
                 <TextInput
                     name=format!("var-name-{}", id_value.get_value())
-                    class_name="w-full".to_owned()
+                    class_name="h-10 w-full rounded-md px-3 text-[13px] font-semibold".to_owned()
                     input_type="text".to_owned()
                     placeholder=move || t_string!(i18n, vars_name_placeholder).to_string()
                     value=name_signal.read_only()
@@ -561,21 +581,22 @@ fn VarTableRow(row: VarRow, ui: VarsUi) -> impl IntoView {
                     on_change=move |value| on_name_change.run(value)
                 />
                 <Show when=move || row_memo.get().name_error.is_some()>
-                    <p class="text-danger text-xs pt-1" role="alert">
+                    <p class="pt-1 text-[12px] font-semibold text-danger" role="alert">
                         {move || row_memo.get().name_error.unwrap_or_default()}
                     </p>
                 </Show>
             </td>
 
-            <td class="px-2 md:px-3 py-2">
+            <td class="px-3 py-2">
                 <Show when=move || row_memo.get().confirming_plain>
-                    <div class="flex flex-wrap gap-1 items-center pb-1">
-                        <span class="text-xs text-weak">
+                    <div class="mb-1 flex flex-wrap items-center gap-1.5">
+                        <span class="text-[12px] font-semibold text-ink-muted">
                             {move || t_string!(i18n, vars_secure_to_plain).to_string()}
                         </span>
                         <IconButton
                             label=move || t_string!(i18n, vars_yes).to_string()
                             color=IconButtonColor::Accent
+                            size=IconButtonSize::Sm
                             on_click=Callback::new(move |_| {
                                 let id = id_value.get_value();
                                 ui.update_row(&id, |row| row.confirming_plain = false);
@@ -586,6 +607,7 @@ fn VarTableRow(row: VarRow, ui: VarsUi) -> impl IntoView {
                         <IconButton
                             label=move || t_string!(i18n, vars_no).to_string()
                             color=IconButtonColor::Light
+                            size=IconButtonSize::Sm
                             on_click=Callback::new(move |_| {
                                 let id = id_value.get_value();
                                 ui.update_row(&id, |row| row.confirming_plain = false);
@@ -595,7 +617,7 @@ fn VarTableRow(row: VarRow, ui: VarsUi) -> impl IntoView {
                     </div>
                 </Show>
 
-                <div class="flex gap-2 items-center">
+                <div class="flex items-center gap-2">
                     <Show
                         when=move || {
                             let current = row_memo.get();
@@ -607,7 +629,7 @@ fn VarTableRow(row: VarRow, ui: VarsUi) -> impl IntoView {
                         fallback=move || view! {
                             <TextInput
                                 name=format!("var-value-{}", id_value.get_value())
-                                class_name="w-full".to_owned()
+                                class_name="h-10 w-full rounded-md px-3 text-[13px]".to_owned()
                                 input_type="text".to_owned()
                                 placeholder=move || t_string!(i18n, vars_value_placeholder).to_string()
                                 value=value_signal.read_only()
@@ -616,7 +638,7 @@ fn VarTableRow(row: VarRow, ui: VarsUi) -> impl IntoView {
                             />
                         }
                     >
-                        <div class="flex-1 text-weak tracking-widest px-1 py-2">{SECRET_DOTS}</div>
+                        <div class="flex h-10 flex-1 items-center rounded-md bg-surface-alt px-3 text-[13px] tracking-widest text-ink-muted">{SECRET_DOTS}</div>
                     </Show>
 
                     <Show when=move || ui.secures.get() && row_memo.get().var.secure>
@@ -628,6 +650,7 @@ fn VarTableRow(row: VarRow, ui: VarsUi) -> impl IntoView {
                                     t_string!(i18n, vars_reveal).to_string()
                                 }
                             }
+                            size=IconButtonSize::Sm
                             pressed=Signal::derive(move || row_memo.get().revealing)
                             on_click=Callback::new(move |_| ui.reveal(id_value.get_value()))>
                             {move || eye_icon(row_memo.get().revealing)}
@@ -636,23 +659,25 @@ fn VarTableRow(row: VarRow, ui: VarsUi) -> impl IntoView {
                 </div>
             </td>
 
-            <td class="px-2 md:px-3 py-2">
+            <td class="px-3 py-2">
                 <Show
                     when=move || !row_memo.get().confirming_delete
                     fallback=move || view! {
-                        <div class="flex flex-wrap gap-1 items-center">
-                            <span class="text-xs text-weak">
+                        <div class="flex flex-wrap items-center gap-1.5">
+                            <span class="text-[12px] font-semibold text-danger">
                                 {move || t_string!(i18n, vars_delete_confirm).to_string()}
                             </span>
                             <IconButton
                                 label=move || t_string!(i18n, vars_delete).to_string()
                                 color=IconButtonColor::Danger
+                                size=IconButtonSize::Sm
                                 on_click=Callback::new(move |_| ui.delete(id_value.get_value()))>
                                 {trash_icon}
                             </IconButton>
                             <IconButton
                                 label=move || t_string!(i18n, vars_cancel).to_string()
                                 color=IconButtonColor::Light
+                                size=IconButtonSize::Sm
                                 on_click=Callback::new(move |_| {
                                     let id = id_value.get_value();
                                     ui.update_row(&id, |row| row.confirming_delete = false);
@@ -662,10 +687,11 @@ fn VarTableRow(row: VarRow, ui: VarsUi) -> impl IntoView {
                         </div>
                     }
                 >
-                    <div class="flex gap-1 items-center">
+                    <div class="flex items-center gap-1">
                         <IconButton
                             label=move || t_string!(i18n, vars_copy_template).to_string()
                             color=IconButtonColor::Light
+                            size=IconButtonSize::Sm
                             on_click=Callback::new(move |_| {
                                 let name = ui
                                     .row(&id_value.get_value())
@@ -678,6 +704,7 @@ fn VarTableRow(row: VarRow, ui: VarsUi) -> impl IntoView {
                         <IconButton
                             label=move || t_string!(i18n, vars_delete).to_string()
                             color=IconButtonColor::Danger
+                            size=IconButtonSize::Sm
                             on_click=Callback::new(move |_| {
                                 let id = id_value.get_value();
                                 ui.update_row(&id, |row| row.confirming_delete = true);

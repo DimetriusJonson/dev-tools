@@ -14,6 +14,7 @@ use crate::components::ui::button::{
 use crate::components::ui::button_world::ButtonWorld;
 use crate::components::ui::checkbox_with_label::CheckboxWithLabel;
 use crate::components::ui::code_mirror_editor::CodeMirrorEditor;
+use crate::components::ui::icon_button::{IconButton, IconButtonColor};
 use crate::components::ui::select_input::SelectInput;
 use crate::domain::wsdl::context::WsdlContext;
 use crate::domain::wsdl::types::HeaderItem;
@@ -60,10 +61,10 @@ pub fn WsdlOperationUrlBar(
     };
 
     view! {
-        <div class="flex shrink-0 flex-wrap items-center gap-2 p-2 md:p-4">
+        <div class="flex h-12 shrink-0 flex-wrap items-center gap-2">
             <div class="flex min-w-[96px] max-w-[220px] shrink flex-col justify-center">
-                <p class="truncate text-sm font-bold">{move || name.get()}</p>
-                <p class="truncate text-[11px] font-semibold opacity-70">
+                <p class="truncate text-sm font-bold text-ink">{move || name.get()}</p>
+                <p class="truncate text-[11px] font-semibold text-ink-muted">
                     {move || format!("{} · {}", service_name.get(), soap_label())}
                 </p>
             </div>
@@ -111,54 +112,88 @@ pub fn WsdlOperationUrlBar(
     }
 }
 
-/// A glyph button of the panel toolbars, in the shape the REST client uses for its own
-/// `Format`, `Unescape` and `Copy` actions.
-fn tool_button(
-    label: &'static str,
-    title: impl Fn() -> String + Send + Sync + 'static,
-    disabled: impl Fn() -> bool + Send + Sync + 'static,
-    on_click: Callback<()>,
-) -> impl IntoView {
+/// The glyphs of the panel toolbars, drawn in the shape the REST client uses for the same
+/// actions so the two pages read as one product.
+#[component]
+fn FormatIcon() -> impl IntoView {
     view! {
-        <Button
-            label=move || label.to_owned()
-            title
-            disabled
-            loading=move || false
-            color=ButtonColor::Custom
-            button_width=ButtonWidth::Custom
-            button_height=ButtonHeight::Custom
-            class_name="text-bold w-8 px-2 text-ink-faint hover:text-primary".to_owned()
-            on_click=move |_| on_click.run(())
-        />
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+            stroke-linecap="round" aria-hidden="true"
+        >
+            <path d="M3 6h18"></path>
+            <path d="M3 12h12"></path>
+            <path d="M3 18h15"></path>
+        </svg>
     }
 }
 
-/// An svg action of a panel toolbar, in the shape the REST client uses for its cURL
-/// import: no text, only the glyph, with the blocked state read from the classes.
+#[component]
+fn EraserIcon() -> impl IntoView {
+    view! {
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+        >
+            <path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"></path>
+            <path d="M22 21H7"></path>
+            <path d="m5 11 9 9"></path>
+        </svg>
+    }
+}
+
+#[component]
+fn CopyIcon() -> impl IntoView {
+    view! {
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+        >
+            <rect x="8" y="8" width="14" height="14" rx="2"></rect>
+            <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path>
+        </svg>
+    }
+}
+
+#[component]
+fn DownloadIcon() -> impl IntoView {
+    view! {
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+        >
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="7 10 12 15 17 10"></polyline>
+            <path d="M12 15V3"></path>
+        </svg>
+    }
+}
+
+#[component]
+fn ResetIcon() -> impl IntoView {
+    view! {
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+        >
+            <polyline points="1 4 1 10 7 10"></polyline>
+            <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
+        </svg>
+    }
+}
+
+/// An action of a panel toolbar: no text, only the glyph, with the blocked state read
+/// from the button's own disabled state.
 fn icon_button(
     title: impl Fn() -> String + Send + Sync + 'static,
     disabled: impl Fn() -> bool + Clone + Send + Sync + 'static,
     on_click: Callback<()>,
     glyph: impl IntoView + 'static,
 ) -> impl IntoView {
-    let dimmed = disabled.clone();
-    let blocked = disabled.clone();
-
     view! {
-        <div
-            class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-ink-faint hover:text-primary cursor-pointer"
-            class:opacity-40=move || dimmed()
-            class:cursor-not-allowed=move || blocked()
-            title=title
-            on:click=move |_| {
-                if !disabled() {
-                    on_click.run(());
-                }
-            }
+        <IconButton
+            label=title
+            color=IconButtonColor::Plain
+            disabled=Signal::derive(disabled)
+            on_click=Callback::new(move |_| on_click.run(()))
         >
             {glyph}
-        </div>
+        </IconButton>
     }
 }
 
@@ -254,8 +289,9 @@ pub fn WsdlRequestPanel(
     });
 
     view! {
-        <div node_ref=request_ref class="flex flex-col min-h-0 overflow-hidden">
+        <div node_ref=request_ref class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-line bg-surface shadow-panel">
             <Tabs
+                class_name="shrink-0 border-b border-line px-2 py-1.5".to_owned()
                 tab_selected=wsdl.req_tab.read_only()
                 set_tab_selected=wsdl.req_tab.write_only()
                 items=move || vec![
@@ -265,51 +301,39 @@ pub fn WsdlRequestPanel(
                 ]
             />
 
-            <div class="flex-1 min-h-0 overflow-y-auto flex flex-col">
-                <div node_ref=tab_xml_ref class="flex flex-col gap-2 w-full">
-                    <div class="flex items-center justify-end gap-2">
-                        {tool_button(
-                            "¶",
+            <div class="flex min-h-0 flex-1 flex-col">
+                <div node_ref=tab_xml_ref class="flex min-h-0 flex-1 flex-col w-full">
+                    <div class="flex shrink-0 items-center justify-end gap-1 border-b border-line px-2 py-1.5">
+                        {icon_button(
                             move || t_string!(i18n, rest_client_req_body_format_title).to_owned(),
                             move || wsdl.xml_body.get().is_empty(),
                             on_format_body.clone(),
+                            view! { <FormatIcon/> },
                         )}
 
                         {icon_button(
                             move || t_string!(i18n, wsdl_reset_template).to_owned(),
                             move || !edited(),
                             on_reset_template.clone(),
-                            view! {
-                                <svg
-                                    xmlns="http://www.w3.org/2000/svg"
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    stroke-width="2"
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    class="h-4 w-4"
-                                >
-                                    <polyline points="1 4 1 10 7 10"/>
-                                    <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>
-                                </svg>
-                            },
+                            view! { <ResetIcon/> },
                         )}
                     </div>
 
-                    <CodeMirrorEditor
-                        element_id="wsdl-request-xml".to_owned()
-                        class_name="flex-1 min-h-[120px]".to_owned()
-                        value=wsdl.xml_body.read_only()
-                        set_value=wsdl.xml_body.write_only()
-                        lang=xml_lang
-                        placeholder=Box::new(move || -> String {
-                            t_string!(i18n, wsdl_body_placeholder).to_owned()
-                        })
-                    />
+                    <div class="cm-fill min-h-0 flex-1">
+                        <CodeMirrorEditor
+                            element_id="wsdl-request-xml".to_owned()
+                            class_name="h-full".to_owned()
+                            value=wsdl.xml_body.read_only()
+                            set_value=wsdl.xml_body.write_only()
+                            lang=xml_lang
+                            placeholder=Box::new(move || -> String {
+                                t_string!(i18n, wsdl_body_placeholder).to_owned()
+                            })
+                        />
+                    </div>
                 </div>
 
-                <div node_ref=tab_headers_ref class="flex flex-col gap-2 w-full">
+                <div node_ref=tab_headers_ref class="flex min-h-0 flex-1 flex-col gap-3 p-3 w-full overflow-y-auto">
                     <div class="flex flex-col gap-1">
                         {move || {
                             wsdl.locked_rows()
@@ -317,10 +341,10 @@ pub fn WsdlRequestPanel(
                                 .map(|row| {
                                     view! {
                                         <div
-                                            class="flex gap-2 text-sm opacity-60"
+                                            class="flex gap-2 rounded-md bg-surface-alt px-2 py-1 text-[12px] text-ink-muted"
                                             title=move || t_string!(i18n, wsdl_locked_header).to_owned()
                                         >
-                                            <span class="font-medium">{row.name.clone()}</span>
+                                            <span class="font-semibold">{row.name.clone()}</span>
                                             <span class="truncate">{row.value.clone()}</span>
                                         </div>
                                     }
@@ -340,26 +364,28 @@ pub fn WsdlRequestPanel(
                     />
                 </div>
 
-                <div node_ref=tab_raw_ref class="flex flex-col gap-2 w-full">
-                    <div class="flex items-center gap-2">
-                        {tool_button(
-                            "⧉",
+                <div node_ref=tab_raw_ref class="flex min-h-0 flex-1 flex-col gap-2 w-full">
+                    <div class="flex shrink-0 items-center gap-1 border-b border-line px-2 py-1.5">
+                        {icon_button(
                             move || t_string!(i18n, copy_to_clipboard_btn_label).to_owned(),
                             move || raw_text.get().is_empty(),
                             on_copy_raw.clone(),
+                            view! { <CopyIcon/> },
                         )}
                     </div>
 
-                    <p class="text-weak">{move || t_string!(i18n, vars_raw_hint).to_string()}</p>
+                    <p class="px-3 text-[12px] text-ink-muted">{move || t_string!(i18n, vars_raw_hint).to_string()}</p>
 
-                    <CodeMirrorEditor
-                        element_id="wsdl-request-raw".to_owned()
-                        class_name="min-h-[120px]".to_owned()
-                        value=raw_text
-                        set_value=set_raw_text
-                        lang=raw_lang
-                        read_only=true
-                    />
+                    <div class="cm-fill min-h-0 flex-1 pb-3">
+                        <CodeMirrorEditor
+                            element_id="wsdl-request-raw".to_owned()
+                            class_name="h-full".to_owned()
+                            value=raw_text
+                            set_value=set_raw_text
+                            lang=raw_lang
+                            read_only=true
+                        />
+                    </div>
                 </div>
             </div>
         </div>
@@ -499,8 +525,9 @@ pub fn WsdlResponsePanel(
     });
 
     view! {
-        <div node_ref=response_ref class="flex flex-col min-h-0 overflow-hidden">
+        <div node_ref=response_ref class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-line bg-surface shadow-panel">
             <Tabs
+                class_name="shrink-0 border-b border-line px-2 py-1.5".to_owned()
                 tab_selected=wsdl.res_tab.read_only()
                 set_tab_selected=wsdl.res_tab.write_only()
                 items=move || vec![
@@ -510,23 +537,23 @@ pub fn WsdlResponsePanel(
                 ]
             />
 
-            <div class="flex-1 min-h-0 overflow-y-auto flex flex-col">
-                <div node_ref=tab_xml_ref class="flex flex-col gap-2 w-full">
-                    <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-                        <span class="opacity-70">
-                            {"Status: "}
-                            <span class="font-bold">{move || format_status(wsdl.response_status_code.get())}</span>
+            <div class="flex min-h-0 flex-1 flex-col">
+                <div node_ref=tab_xml_ref class="flex min-h-0 flex-1 flex-col w-full">
+                    <div class="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-line px-3 py-1.5">
+                        <span class="text-[12px] font-semibold text-ink-muted">
+                            {"Status:"}
+                            <span class="ml-1 text-[13px] font-bold text-ink">{move || format_status(wsdl.response_status_code.get())}</span>
                         </span>
-                        <span class="opacity-70">
-                            {"Size: "}
-                            <span class="font-bold">{move || format_size(wsdl.response_size.get())}</span>
+                        <span class="text-[12px] font-semibold text-ink-muted">
+                            {"Size:"}
+                            <span class="ml-1 text-[13px] font-bold text-ink">{move || format_size(wsdl.response_size.get())}</span>
                         </span>
-                        <span class="opacity-70">
-                            {"Time: "}
-                            <span class="font-bold">{move || format_time(wsdl.response_time.get())}</span>
+                        <span class="text-[12px] font-semibold text-ink-muted">
+                            {"Time:"}
+                            <span class="ml-1 text-[13px] font-bold text-ink">{move || format_time(wsdl.response_time.get())}</span>
                         </span>
 
-                        <div class="ml-auto flex items-center gap-2">
+                        <div class="ml-auto flex items-center gap-1">
                             <Show when=move || has_response()>
                                 <CheckboxWithLabel
                                     name="wsdl-save-response".to_owned()
@@ -535,47 +562,32 @@ pub fn WsdlResponsePanel(
                                 />
                             </Show>
 
-                            {tool_button(
-                                "¶",
+                            {icon_button(
                                 move || t_string!(i18n, rest_client_result_format_title).to_owned(),
                                 move || !can_format(),
                                 on_format_body.clone(),
+                                view! { <FormatIcon/> },
                             )}
 
-                            {tool_button(
-                                "#",
+                            {icon_button(
                                 move || t_string!(i18n, rest_client_result_unescape_title).to_owned(),
                                 move || !can_format(),
                                 on_unescape_body.clone(),
+                                view! { <EraserIcon/> },
                             )}
 
-                            {tool_button(
-                                "⧉",
+                            {icon_button(
                                 move || t_string!(i18n, wsdl_copy_response).to_owned(),
                                 move || display_body.get().is_empty(),
                                 on_copy.clone(),
+                                view! { <CopyIcon/> },
                             )}
 
                             {icon_button(
                                 move || t_string!(i18n, wsdl_download).to_owned(),
                                 move || !has_response(),
                                 on_download.clone(),
-                                view! {
-                                    <svg
-                                        xmlns="http://www.w3.org/2000/svg"
-                                        viewBox="0 0 24 24"
-                                        fill="none"
-                                        stroke="currentColor"
-                                        stroke-width="2"
-                                        stroke-linecap="round"
-                                        stroke-linejoin="round"
-                                        class="h-4 w-4"
-                                    >
-                                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                                        <polyline points="7 10 12 15 17 10"/>
-                                        <line x1="12" y1="15" y2="3"/>
-                                    </svg>
-                                },
+                                view! { <DownloadIcon/> },
                             )}
                         </div>
                     </div>
@@ -585,29 +597,37 @@ pub fn WsdlResponsePanel(
                     // when an answer arrives would miss the body of the first call, whatever
                     // its status code.
                     <Show when=move || !has_response()>
-                        <p class="text-sm opacity-70">{t_string!(i18n, wsdl_no_response).to_owned()}</p>
+                        <p class="shrink-0 px-3 py-2 text-[12px] text-ink-muted">
+                            {t_string!(i18n, wsdl_no_response).to_owned()}
+                        </p>
                     </Show>
 
-                    <CodeMirrorEditor
-                        element_id="wsdl-response-xml".to_owned()
-                        class_name="min-h-[120px]".to_owned()
-                        value=display_body
-                        set_value=set_display_body
-                        lang=res_lang
-                        read_only=true
-                    />
+                    <div class="cm-fill min-h-0 flex-1">
+                        <CodeMirrorEditor
+                            element_id="wsdl-response-xml".to_owned()
+                            class_name="h-full".to_owned()
+                            value=display_body
+                            set_value=set_display_body
+                            lang=res_lang
+                            read_only=true
+                        />
+                    </div>
                 </div>
 
-                <div node_ref=tab_headers_ref class="flex flex-col gap-1 w-full">
+                <div node_ref=tab_headers_ref class="flex min-h-0 flex-1 flex-col overflow-y-auto">
                     {move || {
                         wsdl.response_headers
                             .get()
                             .into_iter()
                             .map(|row| {
                                 view! {
-                                    <div class="flex gap-2 text-sm">
-                                        <span class="font-medium">{row.name.clone()}</span>
-                                        <span class="truncate">{row.value.clone()}</span>
+                                    <div class="flex min-w-0 items-center border-b border-line px-3 py-1.5 text-[13px]">
+                                        <span class="w-[40%] min-w-0 truncate font-semibold text-ink">
+                                            {row.name.clone()}
+                                        </span>
+                                        <span class="min-w-0 flex-1 truncate text-ink-muted">
+                                            {row.value.clone()}
+                                        </span>
                                     </div>
                                 }
                             })
@@ -615,33 +635,35 @@ pub fn WsdlResponsePanel(
                     }}
                 </div>
 
-                <div node_ref=tab_raw_ref class="flex flex-col gap-2 w-full">
-                    <div class="flex items-center gap-2">
+                <div node_ref=tab_raw_ref class="flex min-h-0 flex-1 flex-col w-full">
+                    <div class="flex shrink-0 items-center gap-1 border-b border-line px-2 py-1.5">
                         <Show when=move || can_format()>
-                            {tool_button(
-                                "¶",
+                            {icon_button(
                                 move || t_string!(i18n, rest_client_result_format_title).to_owned(),
                                 move || false,
                                 on_format_raw.clone(),
+                                view! { <FormatIcon/> },
                             )}
                         </Show>
 
-                        {tool_button(
-                            "⧉",
+                        {icon_button(
                             move || t_string!(i18n, copy_to_clipboard_btn_label).to_owned(),
                             move || raw_text.get().is_empty(),
                             on_copy_raw.clone(),
+                            view! { <CopyIcon/> },
                         )}
                     </div>
 
-                    <CodeMirrorEditor
-                        element_id="wsdl-response-raw".to_owned()
-                        class_name="min-h-[120px]".to_owned()
-                        value=raw_text
-                        set_value=set_raw_text
-                        lang=raw_lang
-                        read_only=true
-                    />
+                    <div class="cm-fill min-h-0 flex-1">
+                        <CodeMirrorEditor
+                            element_id="wsdl-response-raw".to_owned()
+                            class_name="h-full".to_owned()
+                            value=raw_text
+                            set_value=set_raw_text
+                            lang=raw_lang
+                            read_only=true
+                        />
+                    </div>
                 </div>
             </div>
         </div>

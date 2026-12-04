@@ -20,7 +20,7 @@ pub fn RestClientPage() -> impl IntoView {
     let right_panel_ref = NodeRef::<Div>::new();
 
     view! {
-        <div class="flex overflow-y-auto max-w-screen h-screen md:h-[95dvh] text-xs md:text-base">
+        <div class="flex min-h-0 w-full flex-1 px-3 pb-3 pt-3 text-[15px]">
             <RestClientExplorer node_ref=explorer_ref />
 
             <DragSplitter

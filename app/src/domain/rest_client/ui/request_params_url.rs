@@ -193,11 +193,11 @@ pub fn RequestParamsUrl(
     };
 
     view! {
-        <div class="flex flex-row gap-2">
+        <div class="flex h-14 shrink-0 items-center gap-2 pb-2">
             <SelectInput
                 name="method".to_owned()
                 label=move || "Method".to_owned()
-                class_name="max-w-16 md:max-w-24".to_owned()
+                class_name="w-[120px] shrink-0".to_owned()
                 not_selected_text=move || "".to_owned()
                 options=move || {vec![
                     single_select_option("GET"),
@@ -216,7 +216,7 @@ pub fn RequestParamsUrl(
             <TextInput
                 name="url".to_owned()
                 input_type="text".to_owned()
-                class_name="w-full".to_owned()
+                class_name="min-w-0 flex-1".to_owned()
                 placeholder=move || {t_string!(i18n, rest_client_url_placeholder).to_owned()}
                 value=params.read_untracked().url()
                 set_value=params.read_untracked().set_url()

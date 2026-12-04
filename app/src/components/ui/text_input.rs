@@ -18,21 +18,21 @@ pub fn TextInput(
 
     view! {
             <input node_ref=node_ref
-                class={format!("px-1 md:px-4 py-2 rounded-md shadow-inner
+                class={format!("px-1 md:px-4 py-2 rounded-lg
             text-ink-muted
 
             autofill:bg-autofill
 
-            focus:outline-4
             border
+            outline-none
+            focus-visible:ring-2
 
             transition-[background-color,border-color,box-shadow,color]
-            duration-294
+            duration-150
 
-            hover:ring-line-hover
-            hover:border-line-hover
+            hover:border-primary
             bg-surface
-            border-line
+            border-line-strong
             focus:ring-focus
             focus:border-focus
             active:ring-focus

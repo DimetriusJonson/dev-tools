@@ -4,7 +4,7 @@ use leptos::prelude::*;
 #[derive(Clone, Copy, Default, Eq, PartialEq)]
 pub enum IconButtonColor {
     #[default]
-    /// A quiet action: a bordered square that only gains the accent on hover.
+    /// A quiet action: nothing but the icon, which gains the row's background on hover.
     Plain,
     /// A toggled-on state, or the main action of a row.
     Accent,
@@ -18,6 +18,8 @@ pub enum IconButtonSize {
     #[default]
     Sm,
     Md,
+    /// The size of a control that stands alone, e.g. the swap of the compare page.
+    Lg,
 }
 
 /// A square button that shows only an icon. `label` is not drawn: it is the tooltip and
@@ -30,6 +32,9 @@ pub fn IconButton(
     /// Turns the button into a toggle, so `aria-pressed` reports its state.
     #[prop(optional)]
     pressed: Option<Signal<bool>>,
+    /// Extra classes, for the few places a button of this shape needs more than the recipe.
+    #[prop(optional)]
+    class_name: String,
     #[prop(into, optional)] disabled: Option<Signal<bool>>,
     #[prop(optional)] on_click: Option<Callback<MouseEvent>>,
     children: Children,
@@ -44,24 +49,24 @@ pub fn IconButton(
                 let box_size = match size {
                     IconButtonSize::Sm => "h-8 w-8",
                     IconButtonSize::Md => "h-10 w-10",
+                    IconButtonSize::Lg => "h-12 w-12",
                 };
                 let colors = match color.get() {
-                    IconButtonColor::Plain => {
-                        "border-line text-weak hover:border-primary hover:text-primary"
-                    }
-                    IconButtonColor::Accent => "border-primary bg-primary text-primary-ink",
-                    IconButtonColor::Light => {
-                        "border-line bg-surface-alt text-ink hover:bg-surface-alt-hover"
-                    }
-                    IconButtonColor::Danger => {
-                        "border-red-800 bg-red-800 text-white hover:bg-red-800/80"
-                    }
+                    IconButtonColor::Plain => "text-ink-faint hover:bg-row-hover hover:text-ink",
+                    IconButtonColor::Accent => "bg-primary text-primary-ink hover:bg-primary-hover",
+                    IconButtonColor::Light => "bg-secondary text-secondary-ink hover:bg-secondary-hover",
+                    IconButtonColor::Danger => "bg-red-800 text-white hover:bg-red-700",
+                };
+                let motion = if disabled.get() {
+                    "cursor-not-allowed opacity-60"
+                } else {
+                    "cursor-pointer hover:scale-110 active:scale-95"
                 };
                 format!(
-                    "{} shrink-0 rounded-lg border flex items-center justify-center transition-colors [&_svg]:h-4 [&_svg]:w-4 {} {}",
-                    box_size,
-                    colors,
-                    if disabled.get() { "cursor-not-allowed opacity-60" } else { "cursor-pointer" },
+                    "{} shrink-0 rounded-md flex items-center justify-center transition-all duration-150 \
+                    focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none \
+                    [&_svg]:h-[19px] [&_svg]:w-[19px] {} {} {}",
+                    box_size, colors, motion, class_name,
                 )
             }
             title=move || label_memo.get()

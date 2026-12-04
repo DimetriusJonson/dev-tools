@@ -17,10 +17,7 @@ use crate::domain::rest_client::util::request_store::{
 };
 use crate::i18n::*;
 use crate::{
-    components::ui::{
-        button::{Button, ButtonColor, ButtonHeight, ButtonTextSize, ButtonWidth},
-        text_input::TextInput,
-    },
+    components::ui::{icon_button::{IconButton, IconButtonColor}, text_input::TextInput},
     domain::rest_client::model::request_info::RequestInfo,
 };
 
@@ -70,8 +67,8 @@ pub fn RestClientExplorerRow(
     });
 
     view! {
-        <div class="relative flex h-8 sm:h-10 items-center cursor-pointer p-1 sm:p-2 text-xs md:text-base"
-            class=(["bg-sky-500/50"], move || request.read_untracked().id() == rc_context.request.read().id())
+        <div class="relative flex h-8 sm:h-10 items-center cursor-pointer rounded-md p-1 sm:p-2 text-[13px] transition-colors duration-150"
+            class=("row-active", move || request.read_untracked().id() == rc_context.request.read().id())
             class=(["hover:bg-row-hover"], move || request.read_untracked().id() != rc_context.request.read().id())
             on:click=move |_| {
                 if rc_context.request.read_untracked().id() != request.read_untracked().id() {
@@ -96,21 +93,15 @@ pub fn RestClientExplorerRow(
             >
             <Show when=move || request.read().id() == rc_context.request.read().id() && edit_name_mode.get()
                 fallback=move || view!{
-                        <span class={format!("rounded-xl h-4 sm:h-5 px-1 sm:px-2 pb-1 sm:pb-4 font-medium text-xs sm:text-sm {}", get_method_color(request.read().method()))}>{request.read().method().to_owned()}</span>
-                        <span class="p-1 sm:p-2 w-full truncate">{request.read().display_name()}</span>
+                        <span class={format!("w-11 shrink-0 text-[11px] font-black {}", get_method_color(request.read().method()))}>{request.read().method().to_owned()}</span>
+                        <span class="min-w-0 flex-1 truncate px-2">{request.read().display_name()}</span>
 
                         <Show when=move || request.read().id() == rc_context.request.read().id()>
                             <div class="px-1 sm:px-2" node_ref=menu_ref>
-                                <Button
-                                    title=move || "".to_owned()
+                                <IconButton
                                     label=move || "...".to_owned()
-                                    class_name="hover:bg-sky-500/80 w-8 h-5 pb-6".to_owned()
-                                    button_width=ButtonWidth::Custom
-                                    button_height=ButtonHeight::Custom
-                                    text_size=ButtonTextSize::Sm
-                                    color=ButtonColor::Custom
-                                    loading=move || false
-                                    on_click=move |e|{
+                                    color=IconButtonColor::Plain
+                                    on_click=Callback::new(move |e: ev::MouseEvent| {
                                         let target = event_target::<HtmlElement>(&e);
                                         let rect = target.get_bounding_client_rect();
                                         let screen_height = get_browser_height().unwrap_or(768.0);
@@ -121,9 +112,14 @@ pub fn RestClientExplorerRow(
                                         } else {
                                             set_popup_menu_show.set(request.read_untracked().id());
                                         }
-                                    }
-                                    disabled=move || false
-                                />
+                                    })
+                                >
+                                    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                        <circle cx="5" cy="12" r="1.7"></circle>
+                                        <circle cx="12" cy="12" r="1.7"></circle>
+                                        <circle cx="19" cy="12" r="1.7"></circle>
+                                    </svg>
+                                </IconButton>
 
                                 <Show when=move || popup_menu_show.get() == request.read().id()>
                                     <RequestPopupMenu class_name="absolute right-2 z-50".to_owned() is_bottom=popup_menu_bottom
@@ -241,13 +237,13 @@ pub fn RestClientExplorerRow(
 
 fn get_method_color(method: &str) -> String {
     match method {
-        "GET" => "bg-sky-500/50".to_owned(),
-        "POST" => "bg-green-500/50".to_owned(),
-        "PUT" => "bg-green-400/50".to_owned(),
-        "DELETE" => "bg-red-500/50".to_owned(),
-        "PATCH" => "bg-green-400/50".to_owned(),
-        "HEAD" => "bg-line/50".to_owned(),
-        "OPTIONS" => "bg-line/50".to_owned(),
-        _ => "bg-sky-500".to_owned(),
+        "GET" => "text-method-get".to_owned(),
+        "POST" => "text-method-post".to_owned(),
+        "PUT" => "text-method-put".to_owned(),
+        "DELETE" => "text-method-delete".to_owned(),
+        "PATCH" => "text-method-patch".to_owned(),
+        "HEAD" => "text-method-neutral".to_owned(),
+        "OPTIONS" => "text-method-neutral".to_owned(),
+        _ => "text-ink-muted".to_owned(),
     }
 }

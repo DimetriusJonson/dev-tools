@@ -4,8 +4,8 @@ use crate::common::xml_processor::format_xml;
 use crate::components::layout::drag_splitter::DragSplitter;
 use crate::components::layout::message_banner::{Messages, show_error};
 use crate::components::layout::tabs::{TabItem, Tabs};
-use crate::components::ui::button::{Button, ButtonColor, ButtonHeight, ButtonWidth};
 use crate::components::ui::code_mirror_editor::CodeMirrorEditor;
+use crate::components::ui::icon_button::{IconButton, IconButtonColor};
 use crate::domain::rest_client::model::request_body_kind::RequestBodyKind;
 use crate::domain::rest_client::model::request_params::RequestParams;
 use crate::domain::rest_client::model::rest_client_context::RestClientContext;
@@ -109,84 +109,86 @@ pub fn RequestParamsPanel(
 
     view! {
 
-        <div node_ref=node_ref class="overflow-y-auto flex flex-col gap-2 md:gap-4">
-            <div class="overflow-y-auto flex-1 flex flex-col gap-4">
-                <div node_ref=params_ref class="flex flex-col overflow-y-auto">
-                    <Tabs class_name="".to_owned()
-                        tab_selected=params.read_untracked().params_tab_selected() set_tab_selected=params.read_untracked().set_params_tab_selected()
-                        items=move || vec![
-                            TabItem::new_simple(t_string!(i18n, rest_client_headers_tab), tab_headers_ref),
-                            TabItem::new_simple(t_string!(i18n, rest_client_query_tab), tab_query_ref),
-                            TabItem::new_simple(t_string!(i18n, rest_client_cookies_tab), tab_cookies_ref),
-                        ] />
+        <div node_ref=node_ref class="flex min-h-0 flex-col gap-2">
+            <div node_ref=params_ref class="flex min-h-0 flex-col overflow-hidden rounded-lg border border-line bg-surface shadow-panel">
+                <Tabs class_name="shrink-0 border-b border-line px-2 py-1.5".to_owned()
+                    tab_selected=params.read_untracked().params_tab_selected() set_tab_selected=params.read_untracked().set_params_tab_selected()
+                    items=move || vec![
+                        TabItem::new_simple(t_string!(i18n, rest_client_headers_tab), tab_headers_ref),
+                        TabItem::new_simple(t_string!(i18n, rest_client_query_tab), tab_query_ref),
+                        TabItem::new_simple(t_string!(i18n, rest_client_cookies_tab), tab_cookies_ref),
+                    ] />
 
-                    <div node_ref=tab_headers_ref class="flex-1 flex flex-col overflow-y-auto gap-y-2 pt-4">
-                        <RequestHeadersPanel params />
-                    </div>
-
-                    <div node_ref=tab_query_ref class="flex-1 flex flex-col overflow-y-auto pt-4 gap-4">
-                        <RequestQueryPanel params />
-                    </div>
-
-                    <div node_ref=tab_cookies_ref class="flex-1 flex flex-col overflow-y-auto pt-4 gap-4">
-                        <RequestCookiesPanel params />
-                    </div>
+                <div node_ref=tab_headers_ref class="flex-1 flex flex-col overflow-y-auto p-3">
+                    <RequestHeadersPanel params />
                 </div>
 
-                <DragSplitter
-                    class_name="hidden md:block".to_owned()
-                    target_ref=params_ref
-                    second_target_ref=body_ref
-                    horizontal=true
-                    local_store_prop_name=move || build_request_stored_key(rc_context.project.read().as_str(), rc_context.request.read().id(), "headers_height")
-                    min_ratio={10.0}
-                    max_ratio={90.0}
-                    default_ratio={50.0}
-                    allow_mobile=true
-                />
+                <div node_ref=tab_query_ref class="flex-1 flex flex-col overflow-y-auto p-3 gap-4">
+                    <RequestQueryPanel params />
+                </div>
 
-                <div node_ref=body_ref class="flex-1 overflow-y-auto flex flex-col pt-4">
-                    <Tabs class_name="".to_owned()
-                        tab_selected=body_tab_selected set_tab_selected=set_body_tab_selected
-                        items=move || vec![
-                            TabItem::new("JSON", RequestBodyKind::Json.content_type(), tab_body_text_ref),
-                            TabItem::new("XML", RequestBodyKind::Xml.content_type(), tab_body_text_ref),
-                            TabItem::new("Text", RequestBodyKind::Text.content_type(), tab_body_text_ref),
-                            TabItem::new("Form-encode", RequestBodyKind::Formencoded.content_type(), tab_body_form_encoded_ref),
-                            TabItem::new(t_string!(i18n, rest_client_multipart_tab), RequestBodyKind::Multipart.content_type(), tab_body_multipart_ref),
-                        ] />
+                <div node_ref=tab_cookies_ref class="flex-1 flex flex-col overflow-y-auto p-3 gap-4">
+                    <RequestCookiesPanel params />
+                </div>
+            </div>
 
-                    <div id="code_editor" node_ref=tab_body_text_ref class="group relative flex-1 overflow-y-auto pt-4">
-                        <CodeMirrorEditor
-                            element_id="request-body-code-editor".to_owned()
-                            lang=body_lang
-                            value=params.read_untracked().body()
-                            set_value=params.read_untracked().set_body()
-                         />
+            <DragSplitter
+                class_name="hidden md:block".to_owned()
+                target_ref=params_ref
+                second_target_ref=body_ref
+                horizontal=true
+                local_store_prop_name=move || build_request_stored_key(rc_context.project.read().as_str(), rc_context.request.read().id(), "headers_height")
+                min_ratio={10.0}
+                max_ratio={90.0}
+                default_ratio={50.0}
+                allow_mobile=true
+            />
 
-                        <Show when=move || params.read_untracked().body_type().get() != RequestBodyKind::Text>
-                            <Button
-                                label=move || "¶".to_owned()
-                                title=move || t_string!(i18n, rest_client_req_body_format_title).to_owned()
-                                class_name="absolute right-1 top-4 hidden group-hover:block text-bold w-8 text-ink-faint hover:text-primary z-1000".to_owned()
-                                button_width=ButtonWidth::Custom
-                                button_height=ButtonHeight::Custom
-                                color=ButtonColor::Custom
-                                loading=move || false
-                                disabled=move || false
-                                on_click=on_format_body
-                            />
-                        </Show>
+            <div node_ref=body_ref class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-line bg-surface shadow-panel">
+                <Tabs class_name="shrink-0 border-b border-line px-2 py-1.5".to_owned()
+                    tab_selected=body_tab_selected set_tab_selected=set_body_tab_selected
+                    items=move || vec![
+                        TabItem::new("JSON", RequestBodyKind::Json.content_type(), tab_body_text_ref),
+                        TabItem::new("XML", RequestBodyKind::Xml.content_type(), tab_body_text_ref),
+                        TabItem::new("Text", RequestBodyKind::Text.content_type(), tab_body_text_ref),
+                        TabItem::new("Form-encode", RequestBodyKind::Formencoded.content_type(), tab_body_form_encoded_ref),
+                        TabItem::new(t_string!(i18n, rest_client_multipart_tab), RequestBodyKind::Multipart.content_type(), tab_body_multipart_ref),
+                    ] />
 
-                    </div>
+                <div id="code_editor" node_ref=tab_body_text_ref class="group cm-fill relative flex-1">
+                    <CodeMirrorEditor
+                        element_id="request-body-code-editor".to_owned()
+                        class_name="h-full".to_owned()
+                        lang=body_lang
+                        value=params.read_untracked().body()
+                        set_value=params.read_untracked().set_body()
+                     />
 
-                    <div node_ref=tab_body_form_encoded_ref class="flex-1 flex flex-col overflow-y-auto pt-4 gap-4">
-                        <RequestBodyFormPanel params />
-                    </div>
+                    <Show when=move || params.read_untracked().body_type().get() != RequestBodyKind::Text>
+                        <IconButton
+                            label=move || t_string!(i18n, rest_client_req_body_format_title).to_owned()
+                            color=IconButtonColor::Plain
+                            class_name="absolute right-1 top-1 hidden group-hover:block z-10".to_owned()
+                            on_click=Callback::new(on_format_body)
+                        >
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+                                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+                            >
+                                <path d="M4 7V4h16v3"></path>
+                                <path d="M9 20h6"></path>
+                                <path d="M12 4v16"></path>
+                            </svg>
+                        </IconButton>
+                    </Show>
 
-                    <div node_ref=tab_body_multipart_ref class="flex-1 flex flex-col overflow-y-auto pt-4 gap-4">
-                        <RequestBodyMultipartPanel params />
-                    </div>
+                </div>
+
+                <div node_ref=tab_body_form_encoded_ref class="flex-1 flex flex-col overflow-y-auto p-3 gap-4">
+                    <RequestBodyFormPanel params />
+                </div>
+
+                <div node_ref=tab_body_multipart_ref class="flex-1 flex flex-col overflow-y-auto p-3 gap-4">
+                    <RequestBodyMultipartPanel params />
                 </div>
             </div>
         </div>

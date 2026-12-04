@@ -44,11 +44,15 @@ pub fn RestClientCUrlButton(
 
     view! {
 
-        <div class="w-10 h-8dvh md:h-10 inline-flex items-center justify-center hover:bg-curl-hover cursor-pointer rounded-xl p-2 border border-line-hover"
+        <button type="button"
+            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-surface \
+                transition-all duration-150 hover:scale-105 hover:bg-curl-hover active:scale-95 \
+                focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none"
             title=move || t_string!(i18n, rest_client_curl_import_title)
+            aria-label=move || t_string!(i18n, rest_client_curl_import_title)
             on:click=on_import_c_url
         >
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1021 854" class="stroke-curl">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1021 854" class="h-[17px] w-[17px] stroke-curl">
                 <g fill="none" stroke-width="34" transform="translate(17 17)">
                     <circle cx="58" cy="529" r="58"/>
                     <circle cx="58" cy="263" r="58"/>
@@ -60,7 +64,7 @@ pub fn RestClientCUrlButton(
                     <circle cx="518" cy="762" r="58"/>
                 </g>
             </svg>
-        </div>
+        </button>
 
 
     }

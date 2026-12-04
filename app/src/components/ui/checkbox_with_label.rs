@@ -11,20 +11,11 @@ pub fn CheckboxWithLabel(
     #[prop(optional)] title: Option<Box<dyn Fn() -> String + Send + Sync + 'static>>,
 ) -> impl IntoView {
     view! {
-        <div class="flex relative items-center">
-            <input class={format!("peer h-8 w-8 cursor-pointer appearance-none rounded-lg border
-            border-line
-            bg-surface
-            transition-colors 
-            checked:border-primary 
-            checked:bg-primary 
-            checked:hover:border-primary/80 
-            checked:hover:bg-primary/80 
-            focus:outline-none 
-            checked:focus:border-primary/70 
-            checked:focus:bg-primary/70 
-            focus-visible:outline-none 
-            disabled:cursor-not-allowed {}", class_name)} 
+        // The native box is hidden and redrawn from the palette, so its border, fill and tick
+        // follow the theme. `peer-*` variants read the hidden input's state, so nothing here
+        // re-renders when the box is toggled.
+        <label class={format!("group flex cursor-pointer items-center gap-3 {}", class_name)}>
+            <input class="peer sr-only"
             id={name.to_owned()}
             type="checkbox"
             bind:value=value
@@ -32,17 +23,19 @@ pub fn CheckboxWithLabel(
             name={name.to_owned()}
             title=title
             />
-            <label class="h-full cursor-pointer pl-2 text-ink-muted peer-disabled:cursor-not-allowed peer-disabled:text-weak" for={name.to_owned()}>{label}</label>
-            <svg class="pointer-events-none absolute left-0 top-1 h-8 w-8 -rotate-90 fill-black stroke-black opacity-0 transition-all duration-300 
-                peer-checked:rotate-0 peer-checked:opacity-100 peer-disabled:cursor-not-allowed" 
-                viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" role="graphics-symbol">
-                <path fill-rule="evenodd" clip-rule="evenodd" d="M12.8116 5.17568C12.9322 5.2882 13 5.44079 13 5.5999C13 5.759 12.9322 5.91159 
-                    12.8116 6.02412L7.66416 10.8243C7.5435 10.9368 7.37987 11 7.20925 11C7.03864 11 6.87501 10.9368 6.75435 10.8243L4.18062 8.42422C4.06341 
-                    8.31105 3.99856 8.15948 4.00002 8.00216C4.00149 7.84483 4.06916 7.69434 4.18846 7.58309C4.30775 7.47184 4.46913 7.40874 4.63784 
-                    7.40737C4.80655 7.406 4.96908 7.46648 5.09043 7.57578L7.20925 9.55167L11.9018 5.17568C12.0225 5.06319 12.1861 5 12.3567 5C12.5273 
-                    5 12.691 5.06319 12.8116 5.17568Z" />
-            </svg>
-        </div>
-
+            <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] border-2 border-line-strong bg-transparent text-transparent
+                transition-all duration-150
+                group-hover:border-primary
+                peer-checked:border-primary peer-checked:bg-primary peer-checked:text-primary-ink
+                peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-focus
+                peer-disabled:cursor-not-allowed peer-disabled:opacity-60">
+                <svg class="pointer-events-none h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                    stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+                >
+                    <path d="M20 6 9 17l-5-5"></path>
+                </svg>
+            </span>
+            <span class="text-[15px] font-semibold text-ink peer-disabled:cursor-not-allowed peer-disabled:text-weak">{label}</span>
+        </label>
     }
 }

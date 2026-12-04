@@ -19,7 +19,10 @@ pub fn ButtonWorld(
         None => NodeRef::new(),
     };
 
-    let base_classes = "w-10 flex items-center pl-1 py-1 font-medium transition-colors duration-300 bg-transparent text-sky-500/50 hover:text-sky-500".to_owned();
+    let base_classes = "flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary \
+        text-primary-ink transition-all duration-150 hover:bg-primary-hover hover:scale-105 active:scale-95 \
+        focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none \
+        disabled:opacity-60 disabled:hover:scale-100".to_owned();
 
     view! {
         <button
@@ -37,14 +40,12 @@ pub fn ButtonWorld(
             disabled=disabled_memo
            >
 
-            <svg class="w-8 h-8 transition-transform duration-700" 
+            <svg class="h-[22px] w-[22px] transition-transform duration-700" 
                 class:animate-spin=move || loading_memo.get() 
                 fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                 <circle cx="12" cy="12" r="10"></circle>
                 <path d="M2 12h20M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z"></path>
             </svg>
-            "\u{00A0}"
-
         </button>
     }
 }

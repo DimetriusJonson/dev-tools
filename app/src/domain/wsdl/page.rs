@@ -155,7 +155,7 @@ pub fn WsdlPage() -> impl IntoView {
     });
 
     view! {
-        <div class="flex overflow-y-auto max-w-screen h-screen md:h-[95dvh] text-xs md:text-base">
+        <div class="flex min-h-0 w-full flex-1 px-3 pb-3 pt-3 text-[15px]">
             <WsdlExplorer
                 node_ref=explorer_ref
                 on_create_project=on_create_project
@@ -180,12 +180,12 @@ pub fn WsdlPage() -> impl IntoView {
                 allow_hidden=true
             />
 
-            <div node_ref=right_ref class="flex-1 flex flex-col min-w-0">
-                <div class="flex-1 flex flex-col min-h-0"
+            <div node_ref=right_ref class="flex min-h-0 min-w-0 flex-1 flex-col">
+                <div class="flex min-h-0 flex-1 flex-col gap-2"
                     class:hidden=move || wsdl.operation_id.get().is_empty()>
                     <WsdlOperationUrlBar on_execute=on_execute on_abort=on_abort />
 
-                    <div class="flex-1 overflow-y-auto flex flex-col md:flex-row gap-2 p-2 md:p-4 text-xs md:text-base">
+                    <div class="flex min-h-0 flex-1 flex-col gap-2 md:flex-row">
                         <WsdlRequestPanel
                             request_ref
                             on_reset_template=on_reset_template
@@ -211,9 +211,9 @@ pub fn WsdlPage() -> impl IntoView {
                     </div>
                 </div>
 
-                <div class="flex-1 flex items-center justify-center text-sm opacity-70"
+                <div class="fade-in flex min-h-0 flex-1 items-center justify-center rounded-lg border border-line bg-surface px-6 text-center shadow-panel"
                     class:hidden=move || !wsdl.operation_id.get().is_empty()>
-                    {t!(i18n, wsdl_select_operation)}
+                    <p class="text-[15px] font-semibold text-ink-muted">{t!(i18n, wsdl_select_operation)}</p>
                 </div>
             </div>
 

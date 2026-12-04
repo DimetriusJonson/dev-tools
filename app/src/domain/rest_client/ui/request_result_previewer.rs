@@ -185,11 +185,11 @@ pub fn RequestResultPreviewer(
 
     view! {
         <Show when=move || { show_preview_html.get() != ShowPreviewHtml::None }>
-            <div class="flex flex-col h-full">
+            <div class="flex h-full min-h-0 w-full flex-col">
                 <div class="progress-container pt-0 mt-0">
                     <RoutingProgress is_routing=preview_loading max_time=Duration::from_millis(250) />
                 </div>
-                <iframe class="flex-1 w-full"
+                <iframe class="min-h-0 w-full flex-1 rounded-lg border border-line bg-surface"
                     src=get_preview_src
                     srcdoc=get_preview_src_doc
                     sandbox=preview_sandbox

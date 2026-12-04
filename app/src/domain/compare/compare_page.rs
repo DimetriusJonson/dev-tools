@@ -149,8 +149,8 @@ pub fn ComparePage() -> impl IntoView {
     });
 
     view! {
-        <div class="flex-1 flex flex-col md:grid md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] gap-4 px-2 py-4 text-xs md:text-base">
-            <section class="cm-fill h-[40dvh] md:h-[86dvh] min-h-0 overflow-hidden rounded-md shadow-inner border border-line bg-surface"
+        <div class="flex-1 flex flex-col md:grid md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)] gap-3 px-3 pb-3 pt-3 text-[15px]">
+            <section class="cm-fill h-[40dvh] md:h-full min-h-0 overflow-hidden rounded-lg border border-line bg-surface shadow-panel"
                 aria-label=move || t_string!(i18n, compare_page_source_tab).to_string()
             >
                 <CodeMirrorEditor
@@ -166,13 +166,13 @@ pub fn ComparePage() -> impl IntoView {
                 />
             </section>
 
-            <div class="flex flex-row md:flex-col gap-4 items-center justify-center">
+            <div class="flex flex-row md:flex-col gap-3 items-center justify-center">
                 <Button
                     title=move || "".to_owned()
                     label=move || t_display!(i18n, compare_btn_label).to_string()
-                    button_width=ButtonWidth::Lg
+                    button_width=ButtonWidth::Custom
                     button_height=ButtonHeight::Custom
-                    class_name="h-9 px-4".to_owned()
+                    class_name="h-12 w-full px-4".to_owned()
                     loading=move || false
                     on_click=on_compare_click
                     disabled=move || false
@@ -180,7 +180,7 @@ pub fn ComparePage() -> impl IntoView {
 
                 <IconButton
                     label=move || t_string!(i18n, compare_page_swap_label).to_string()
-                    size=IconButtonSize::Md
+                    size=IconButtonSize::Lg
                     color=IconButtonColor::Accent
                     on_click=on_swap_click
                 >
@@ -195,13 +195,13 @@ pub fn ComparePage() -> impl IntoView {
                 </IconButton>
 
                 <Show when=move || !summary.read().is_empty()>
-                    <p class="max-w-[10rem] text-center text-xs font-semibold leading-relaxed text-ink-faint">
+                    <p class="fade-in max-w-[10rem] text-center text-xs font-semibold leading-relaxed text-ink-muted">
                         {summary}
                     </p>
                 </Show>
             </div>
 
-            <section class="cm-fill h-[40dvh] md:h-[86dvh] min-h-0 overflow-hidden rounded-md shadow-inner border border-line bg-surface"
+            <section class="cm-fill h-[40dvh] md:h-full min-h-0 overflow-hidden rounded-lg border border-line bg-surface shadow-panel"
                 aria-label=move || t_string!(i18n, compare_page_result_tab).to_string()
             >
                 <CodeMirrorEditor

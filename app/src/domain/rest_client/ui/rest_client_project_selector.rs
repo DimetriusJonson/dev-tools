@@ -5,9 +5,7 @@ use leptos::{ev, leptos_dom, prelude::*};
 use web_sys::wasm_bindgen::JsCast;
 
 use crate::components::layout::message_banner::{Messages, show_error};
-use crate::components::ui::button::{
-    Button, ButtonColor, ButtonHeight, ButtonTextSize, ButtonWidth,
-};
+use crate::components::ui::icon_button::{IconButton, IconButtonColor};
 use crate::components::ui::select_input::{SelectInput, SelectTextSize};
 use crate::components::ui::text_input::TextInput;
 use crate::domain::rest_client::model::request_params::RestClientProject;
@@ -102,23 +100,20 @@ pub fn ProjectSelector(
                     />
 
                     <div class="relative px-1 sm:px-2" node_ref=menu_ref>
-                        <Button
-                            title=move || "".to_owned()
+                        <IconButton
                             label=move || "...".to_owned()
-                            class_name="hover:bg-sky-500/80 w-8 h-5 pb-6".to_owned()
-                            button_width=ButtonWidth::Custom
-                            button_height=ButtonHeight::Custom
-                            text_size=ButtonTextSize::Sm
-                            color=ButtonColor::Custom
-                            loading=move || false
-                            disabled=move || false
-                            on_click=move |_|{
-                                set_popup_menu_show.set(true);
-                            }
-                        />
+                            color=IconButtonColor::Plain
+                            on_click=Callback::new(move |_| set_popup_menu_show.set(true))
+                        >
+                            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                <circle cx="5" cy="12" r="1.7"></circle>
+                                <circle cx="12" cy="12" r="1.7"></circle>
+                                <circle cx="19" cy="12" r="1.7"></circle>
+                            </svg>
+                        </IconButton>
 
                         <Show when=move || popup_menu_show.get()>
-                            <RequestPopupMenu class_name="absolute inset-0 z-50".to_owned() is_bottom=popup_menu_bottom
+                            <RequestPopupMenu class_name="absolute right-0 top-full z-50".to_owned() is_bottom=popup_menu_bottom
                                 items=move || {vec![
                                         ("create", t_string!(i18n, rest_client_explorer_create_project), false),
                                         ("rename", t_string!(i18n, rest_client_explorer_rename_project), true),

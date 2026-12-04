@@ -1,6 +1,6 @@
 use leptos::prelude::*;
 
-pub const TEXTAREA_BORDER_CLASSES: &str = "rounded-md shadow-inner border border-line ";
+pub const TEXTAREA_BORDER_CLASSES: &str = "rounded-lg border border-line shadow-panel ";
 
 #[component]
 pub fn TextArea(
@@ -17,11 +17,12 @@ pub fn TextArea(
 
     view! {
         <textarea
-            class=format!("{} textblock px-1 md:px-4 py-2 
-        focus:outline-4
+            class=format!("{} textblock px-1 md:px-4 py-2
+        outline-none
+        focus-visible:ring-2
         text-ink-muted
 
-        hover:ring-line-hover
+        hover:border-primary
 
         bg-surface
         focus:ring-focus
@@ -31,7 +32,7 @@ pub fn TextArea(
         focus:outline-focus-outline
 
         transition-[background-color,border-color,box-shadow,color]
-        duration-294
+        duration-150
 
         disabled:text-weak
         disabled:bg-surface-disabled
