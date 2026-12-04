@@ -170,7 +170,7 @@ pub fn ShareFileUploadPage() -> impl IntoView {
             }
         </Show>
 
-        <div class="flex flex-col px-4 md:px-[30vw] py-12 gap-4 dark:text-white text-xs md:text-base">
+        <div class="flex flex-col px-4 md:px-[30vw] py-12 gap-4 text-xs md:text-base">
             <Show when=move || { mode() == "file" }>
                 {
                     view! {
@@ -258,7 +258,7 @@ pub fn ShareFileUploadPage() -> impl IntoView {
                 {
                     view! {
                         <div class="py-4 px-4">
-                            <ul class="list-decimal [&_li]:py-1 text-gray-600 dark:text-gray-400 [&_b]:text-black [&_b]:dark:text-gray-300 [&_b]:p-1">
+                            <ul class="list-decimal [&_li]:py-1 text-ink-faint [&_b]:text-ink [&_b]:p-1">
 
                                 <li>{t!(i18n, share_file_upload_info_1, <b> = <b />)}</li>
                                 <ul class="list-disc pl-4">

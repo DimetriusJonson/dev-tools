@@ -252,7 +252,7 @@ pub fn WsdlOperationRow(operation: WsdlOperation) -> impl IntoView {
         <div
             class="flex items-center gap-1 p-1 md:p-2 cursor-pointer text-sm"
             class=(["bg-sky-500/50"], move || wsdl.operation_id.get() == active_id)
-            class=(["hover:bg-gray-600/50"], move || wsdl.operation_id.get() != inactive_id)
+            class=(["hover:bg-row-hover"], move || wsdl.operation_id.get() != inactive_id)
             on:click=move |_| wsdl.operation_id.set(operation_id.clone())
         >
             <span class="truncate flex-1">{name}</span>
@@ -278,7 +278,7 @@ pub fn WsdlServiceRow(service: WsdlService) -> impl IntoView {
     view! {
         <div class="text-sm">
             <div
-                class="flex items-center gap-1 p-1 md:p-2 cursor-pointer font-medium hover:bg-gray-600/40"
+                class="flex items-center gap-1 p-1 md:p-2 cursor-pointer font-medium hover:bg-row-hover"
                 on:click=move |_| {
                     let ids = &toggle_ids;
 
@@ -310,7 +310,7 @@ pub fn WsdlServiceRow(service: WsdlService) -> impl IntoView {
                     holds_operation(ids, &wsdl.operation_id.get())
                 })
             }>
-                <div class="ml-2 border-l border-gray-700/40 pl-2">
+                <div class="ml-2 border-l border-line/40 pl-2">
                     {service
                         .operations
                         .iter()
@@ -407,7 +407,7 @@ pub fn WsdlFileRow(
     });
 
     view! {
-        <div class="border-b border-gray-700/40">
+        <div class="border-b border-line/40">
             <div
                 class="flex items-center gap-1 p-1 md:p-2 text-sm font-medium cursor-pointer"
                 class=(["bg-sky-500/40"], move || {
@@ -518,7 +518,7 @@ pub fn WsdlFileRow(
                     holds_operation(ids, &wsdl.operation_id.get())
                 })
             }>
-                <div class="ml-2 border-l border-gray-700/40 pl-2">
+                <div class="ml-2 border-l border-line/40 pl-2">
                     {services
                         .iter()
                         .map(|service| view! { <WsdlServiceRow service=service.clone() /> })
@@ -546,7 +546,7 @@ pub fn WsdlExplorer(
     let wsdl = use_context::<WsdlContext>().expect("Failed get wsdl context");
 
     view! {
-        <div node_ref=node_ref class="flex flex-col h-full overflow-hidden dark:text-white">
+        <div node_ref=node_ref class="flex flex-col h-full overflow-hidden ">
             <div class="flex flex-col p-2 md:p-4 gap-y-2">
                 <WsdlProjectSelector
                     on_create=on_create_project
@@ -603,7 +603,7 @@ pub fn WsdlExplorer(
                     if shown.is_empty() {
                         if filter.is_empty() {
                             return vec![view! {
-                                <div class="flex flex-col gap-1 px-3 py-4 text-sm text-gray-400">
+                                <div class="flex flex-col gap-1 px-3 py-4 text-sm text-ink-faint">
                                     <p>{t_string!(i18n, wsdl_no_files).to_owned()}</p>
                                     <p class="text-xs opacity-80">
                                         {t_string!(i18n, wsdl_empty_hint).to_owned()}
@@ -614,7 +614,7 @@ pub fn WsdlExplorer(
                         }
 
                         return vec![view! {
-                            <p class="px-3 py-2 text-sm text-gray-400">
+                            <p class="px-3 py-2 text-sm text-ink-faint">
                                 {t_string!(i18n, wsdl_filter_empty).to_owned()}
                             </p>
                         }

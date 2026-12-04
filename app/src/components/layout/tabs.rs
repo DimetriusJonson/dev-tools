@@ -53,8 +53,8 @@ pub fn Tabs(
                          title=tab.title
                          class="p-2 inline-flex flex-auto justify-center items-center gap-x-2 text-sm font-medium text-center rounded-lg disabled:opacity-50 disabled:pointer-events-none focus:outline-hidden cursor-pointer"
                          aria-selected=move || tab_selected.get() == idx.get()
-                         class=(["bg-transparent", "text-neutral-800", "dark:text-neutral-400", "hover:bg-gray-600/20"], move || tab_selected.get() != idx.get())
-                         class=(["bg-gray-600/50", "text-white"], move || tab_selected.get() == idx.get())
+                         class=(["bg-transparent", "text-ink-muted", "hover:bg-surface-alt"], move || tab_selected.get() != idx.get())
+                         class=(["bg-surface-alt", "text-ink"], move || tab_selected.get() == idx.get())
                          on:click={let tabs = tabs2.clone();
                             move |_event| {
                                 set_tab_selected.set(idx.get());

@@ -47,11 +47,11 @@ pub fn ButtonLink(
         transition-[background-color,border-color,box-shadow,color] duration-294".to_owned();
 
     let variant_classes = move || match color() {
-        ButtonLinkColor::Ghost => "text-link dark:text-link-dark".to_owned(),
-        ButtonLinkColor::Light => "bg-gray-200 dark:hover:bg-gray-50 hover:bg-gray-300 text-black".to_owned(),
+        ButtonLinkColor::Ghost => "text-link".to_owned(),
+        ButtonLinkColor::Light => "bg-surface-alt hover:bg-surface-alt-hover text-ink".to_owned(),
         ButtonLinkColor::Black => "bg-black hover:bg-gray-900 text-white".to_owned(),
         ButtonLinkColor::Brown => "bg-yellow-900/80 hover:bg-yellow-700 text-gray-50".to_owned(),
-        ButtonLinkColor::Primary => "bg-primary hover:bg-primary/80 text-black".to_owned(),
+        ButtonLinkColor::Primary => "bg-primary hover:bg-primary/80 text-primary-ink".to_owned(),
     };
 
     let text_size_classes = match text_size {

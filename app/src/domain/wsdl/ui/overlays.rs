@@ -84,7 +84,7 @@ pub fn WsdlDialog(
 
     view! {
         <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-            <div class="flex max-w-lg flex-col gap-4 rounded-xl bg-white p-4 shadow-2xl dark:bg-gray-800">
+            <div class="flex max-w-lg flex-col gap-4 rounded-xl bg-overlay p-4 shadow-2xl">
                 <p class="text-sm">{move || message()}</p>
 
                 <div class="flex justify-end gap-2">

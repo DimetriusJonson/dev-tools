@@ -3,35 +3,207 @@
 /* The theme is a class on <html>, set by the theme switch, not the OS setting. */
 @custom-variant dark (&:where(.dark, .dark *));
 
-@theme {
-  --color-mygray: rgb(48, 49, 54);
-  --color-primary: hsl(39deg 90% 52%);
-  --color-danger: hsl(357deg 77% 70%);
-  --color-danger-bg: rgb(41, 5, 7);
-  --color-dark-bg: hsl(221deg, 14%, 9%);
-  --color-link-dark: hsla(233deg, 100%, 73%, 1);
-  --color-link: hsl(233deg, 100%, 58%);
-  --color-weak: hsl(221deg, 14%, 53%);
-  --color-disabled-bg: hsl(221deg, 14%, 14%);
+/* One palette per theme, everything else reads these values. A component asks for a
+   semantic name (`bg-surface`, `text-ink`), never for a light or a dark colour, so a
+   theme is only ever described here. */
+:root {
+  color-scheme: light;
+
+  --app-bg: #ffffff;
+  --panel-bg: #ffffff;
+  --panel-bg-hover: #f9fafb;
+  --panel-bg-alt: #e5e7eb;
+  --panel-bg-alt-hover: #d1d5db;
+  --panel-bg-disabled: #f3f4f6;
+  --note-bg: #f5f5f5;
+  --chrome-bg: #ffffff;
+  --chrome-bg-hover: #f3f4f6;
+
+  --text: #111827;
+  --text-muted: #374151;
+  --text-faint: #6b7280;
+  --text-disabled: #9ca3af;
+
+  --border: #d1d5db;
+  --border-hover: #9ca3af;
+  --border-soft: #e5e7eb;
+
+  --focus: #818cf8;
+  --focus-outline: rgb(147 197 253 / 0.35);
+
+  --accent: hsl(39deg 90% 52%);
+  --accent-text: #000000;
+  --link: hsl(233deg 100% 58%);
+
+  --danger: hsl(357deg 77% 70%);
+  --danger-bg: #fee2e2;
+
+  --diff-bg: #f3f4f6;
+  --diff-mark-bg: #a5f3fc;
+  --diff-line-bg: #bbf7d0;
+  --autofill-bg: rgb(147 197 253 / 0.2);
+  --list-hover-bg: #eff6ff;
+  --list-hover-text: #1e3a8a;
+  --dropzone-hover-bg: rgb(240 253 244 / 0.3);
+  --dropzone-hover-accent: #22c55e;
+  --overlay-bg: #ffffff;
+  --row-hover-bg: rgb(107 114 128 / 0.15);
+  --curl-hover-bg: rgb(14 165 233 / 0.3);
+  --curl-accent: #0ea5e9;
+}
+
+html.dark,
+html[data-theme="dark"] {
+  color-scheme: dark;
+
+  --app-bg: hsl(221deg 14% 9%);
+  --panel-bg: hsl(221deg 14% 9%);
+  --panel-bg-hover: #1f2937;
+  --panel-bg-alt: #1f2937;
+  --panel-bg-alt-hover: #374151;
+  --panel-bg-disabled: hsl(221deg 14% 14%);
+  --note-bg: #030712;
+  --chrome-bg: #000000;
+  --chrome-bg-hover: #111827;
+
+  --text: #f9fafb;
+  --text-muted: #d1d5db;
+  --text-faint: #9ca3af;
+  --text-disabled: hsl(221deg 14% 53%);
+
+  --border: #374151;
+  --border-hover: #6b7280;
+  --border-soft: #1f2937;
+
+  --focus: #818cf8;
+  --focus-outline: rgb(191 219 254 / 0.35);
+
+  --accent: hsl(39deg 90% 52%);
+  --accent-text: #000000;
+  --link: hsl(233deg 100% 73%);
+
+  --danger: hsl(357deg 77% 70%);
+  --danger-bg: rgb(41 5 7);
+
+  --diff-bg: rgb(48 49 54);
+  --diff-mark-bg: #164e63;
+  --diff-line-bg: #15803d;
+  --autofill-bg: #f9fafb;
+  --list-hover-bg: #1e3a8a;
+  --list-hover-text: #dbeafe;
+  --dropzone-hover-bg: rgb(34 197 94 / 0.12);
+  --dropzone-hover-accent: #22c55e;
+  --overlay-bg: #1f2937;
+  --row-hover-bg: rgb(107 114 128 / 0.35);
+  --curl-hover-bg: rgb(125 211 252 / 0.3);
+  --curl-accent: #7dd3fc;
+}
+
+/* `inline` keeps the utilities pointing at the palette variables, so they follow the
+   theme instead of freezing the value the theme had at build time. */
+@theme inline {
+  --color-app: var(--app-bg);
+  --color-surface: var(--panel-bg);
+  --color-surface-hover: var(--panel-bg-hover);
+  --color-surface-alt: var(--panel-bg-alt);
+  --color-surface-alt-hover: var(--panel-bg-alt-hover);
+  --color-surface-disabled: var(--panel-bg-disabled);
+  --color-note: var(--note-bg);
+  --color-chrome: var(--chrome-bg);
+  --color-chrome-hover: var(--chrome-bg-hover);
+
+  --color-ink: var(--text);
+  --color-ink-muted: var(--text-muted);
+  --color-ink-faint: var(--text-faint);
+  --color-weak: var(--text-disabled);
+
+  --color-line: var(--border);
+  --color-line-hover: var(--border-hover);
+  --color-line-soft: var(--border-soft);
+
+  --color-focus: var(--focus);
+  --color-focus-outline: var(--focus-outline);
+
+  --color-primary: var(--accent);
+  --color-primary-ink: var(--accent-text);
+  --color-link: var(--link);
+  --color-danger: var(--danger);
+  --color-danger-bg: var(--danger-bg);
+
+  --color-diff: var(--diff-bg);
+  --color-diff-mark: var(--diff-mark-bg);
+  --color-diff-line: var(--diff-line-bg);
+  --color-autofill: var(--autofill-bg);
+  --color-list-hover: var(--list-hover-bg);
+  --color-list-hover-ink: var(--list-hover-text);
+  --color-dropzone: var(--dropzone-hover-bg);
+  --color-dropzone-accent: var(--dropzone-hover-accent);
+  --color-overlay: var(--overlay-bg);
+  --color-row-hover: var(--row-hover-bg);
+  --color-curl-hover: var(--curl-hover-bg);
+  --color-curl: var(--curl-accent);
+
   --font-monospace: font-family: "Inconsolata", "Hack", "SF Mono", "Roboto Mono", "Source Code Pro", "Ubuntu Mono", monospace !important;
 }
 
-/****************** Native form controls *********************/
+/****************** Global theme styling *********************/
 
-/* The palette is a class on <html>, so native controls (select popups, scrollbars)
-   have to be told which one is active: otherwise WebKitGTK on Linux keeps drawing them
-   with the OS palette, and a dark theme gets an OS-light foreground on our dark field. */
-html {
-  color-scheme: light;
+@layer base {
+  html,
+  body {
+    background-color: var(--app-bg);
+    color: var(--text);
+  }
+
+  ::selection {
+    background: rgb(229 160 13 / 0.32);
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: var(--app-bg);
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--border-hover);
+    border: 2px solid var(--app-bg);
+    border-radius: 999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--accent);
+  }
+
+  input,
+  textarea,
+  select {
+    background-color: var(--panel-bg);
+    border-color: var(--border);
+    color: var(--text);
+  }
+
+  ::placeholder {
+    color: var(--text-faint);
+  }
+
+  input:disabled,
+  textarea:disabled,
+  select:disabled {
+    background-color: var(--panel-bg-disabled);
+    border-color: var(--border);
+    color: var(--text-disabled);
+  }
 }
 
-html.dark {
-  color-scheme: dark;
-}
+/****************** Select *********************/
 
-/* A native <select> is drawn by the toolkit, which ignores `color` and `background-color`,
-   so the text of a dark-themed field is invisible. Drawing it ourselves keeps the CSS
-   palette, including the arrow. */
+/* A native <select> is drawn by the toolkit, which ignores `color` and `background-color`
+   and follows `color-scheme`, so the field is painted ourselves to keep the CSS palette.
+   Unlayered: the arrow has to survive the padding a caller passes in. */
 select.select-input {
   -webkit-appearance: none;
   appearance: none;
@@ -118,11 +290,11 @@ select.select-input:disabled {
 
   50% {
     transform: scaleX(0.7);
-    /* Fills to 70% midway */
+    /* Fills to 0.7 midway */
   }
 
   100% {
     transform: scaleX(1);
-    /* Completes at 100% */
+    /* Fills to 1 (complete) */
   }
 }

@@ -258,7 +258,7 @@ pub fn GlobalVarsPage() -> impl IntoView {
     view! {
         <section class="container mx-auto pt-8 px-2 flex flex-col gap-4">
             <div>
-                <h1 class="text-2xl font-semibold text-gray-800 dark:text-gray-100">
+                <h1 class="text-2xl font-semibold text-ink">
                     {move || t_string!(i18n, vars_title).to_string()}
                 </h1>
                 <p class="text-weak">{move || t_string!(i18n, vars_description).to_string()}</p>
@@ -268,10 +268,10 @@ pub fn GlobalVarsPage() -> impl IntoView {
                 <p class="text-weak">{move || t_string!(i18n, vars_empty).to_string()}</p>
             </Show>
 
-            <div class="rounded-lg border border-gray-300 dark:border-gray-700 overflow-x-auto">
+            <div class="rounded-lg border border-line overflow-x-auto">
                 <table class="w-full text-sm md:text-base">
                     <thead class="text-left text-weak">
-                        <tr class="border-b border-gray-300 dark:border-gray-700">
+                        <tr class="border-b border-line">
                             <th class="px-2 md:px-3 py-2 w-10"></th>
                             <th class="px-2 md:px-3 py-2">{move || t_string!(i18n, vars_name).to_string()}</th>
                             <th class="px-2 md:px-3 py-2">{move || t_string!(i18n, vars_value).to_string()}</th>
@@ -524,7 +524,7 @@ fn VarTableRow(row: VarRow, ui: VarsUi) -> impl IntoView {
     };
 
     view! {
-        <tr class="border-b border-gray-200 dark:border-gray-800 align-top">
+        <tr class="border-b border-line-soft align-top">
             <td class="px-2 md:px-3 py-2">
                 <Show
                     when=move || ui.secures.get()

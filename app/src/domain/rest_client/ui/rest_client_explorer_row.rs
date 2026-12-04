@@ -72,7 +72,7 @@ pub fn RestClientExplorerRow(
     view! {
         <div class="relative flex h-8 sm:h-10 items-center cursor-pointer p-1 sm:p-2 text-xs md:text-base"
             class=(["bg-sky-500/50"], move || request.read_untracked().id() == rc_context.request.read().id())
-            class=(["hover:bg-gray-600/50"], move || request.read_untracked().id() != rc_context.request.read().id())
+            class=(["hover:bg-row-hover"], move || request.read_untracked().id() != rc_context.request.read().id())
             on:click=move |_| {
                 if rc_context.request.read_untracked().id() != request.read_untracked().id() {
                     rc_context.request.set(request.get());
@@ -246,8 +246,8 @@ fn get_method_color(method: &str) -> String {
         "PUT" => "bg-green-400/50".to_owned(),
         "DELETE" => "bg-red-500/50".to_owned(),
         "PATCH" => "bg-green-400/50".to_owned(),
-        "HEAD" => "bg-gray-500/50".to_owned(),
-        "OPTIONS" => "bg-gray-500/50".to_owned(),
+        "HEAD" => "bg-line/50".to_owned(),
+        "OPTIONS" => "bg-line/50".to_owned(),
         _ => "bg-sky-500".to_owned(),
     }
 }

@@ -156,8 +156,8 @@ pub fn CompareTextPage() -> impl IntoView {
                 </div>
 
                 <div node_ref=tab_result_ref class="flex flex-col md:flex-row gap-4 py-4 text-xs md:text-base min-h-0 overflow-y-auto h-[76dvh] md:h-[87dvh]">
-                    <div class="flex-1 dark:text-white overflow-x-auto w-full" inner_html=move || dst_left />
-                    <div class="flex-1 dark:text-white overflow-x-auto w-full" inner_html=move || dst_right />
+                    <div class="flex-1 overflow-x-auto w-full" inner_html=move || dst_left />
+                    <div class="flex-1 overflow-x-auto w-full" inner_html=move || dst_right />
                 </div>
             </div>
         </div>

@@ -102,8 +102,7 @@ pub fn RequestBodyFilesPanel(params: ReadSignal<RequestParams>) -> impl IntoView
         <div class="flex flex-col gap-y-2">
             <div class="relative flex w-full gap-x-1 md:gap-x-2">
                 <input
-                    class="border-b-2 px-1 md:px-2 h-8 outline-none bg-white text-gray-700 placeholder:text-gray-500
-                        dark:bg-dark-bg dark:text-gray-50 dark:border-gray-700 sm:min-w-36"
+                    class="border-b-2 px-1 md:px-2 h-8 outline-none bg-surface text-ink sm:min-w-36"
                     type="text"
                     prop:value=move || draft_name.get()
                     placeholder=move || t_string!(i18n, rest_client_multipart_part_name).to_owned()
@@ -111,8 +110,8 @@ pub fn RequestBodyFilesPanel(params: ReadSignal<RequestParams>) -> impl IntoView
                     on:input=move |event| set_draft_name.set(event_target_value(&event))
                 />
                 <label
-                    class="relative w-full flex items-center h-8 px-1 md:px-2 border-b-2 border-gray-300 dark:border-gray-700 cursor-pointer
-                        text-gray-700 dark:text-gray-50 bg-white dark:bg-dark-bg"
+                    class="relative w-full flex items-center h-8 px-1 md:px-2 border-b-2 border-line cursor-pointer
+                        text-ink-muted bg-surface"
                     title=move || t_string!(i18n, rest_client_multipart_pick_title).to_owned()
                 >
                     <span class="truncate">
@@ -194,8 +193,7 @@ pub fn RequestBodyFilesPanel(params: ReadSignal<RequestParams>) -> impl IntoView
                     view! {
                         <div class="relative group flex gap-x-1 md:gap-x-2">
                             <input
-                                class="border-b-2 px-1 md:px-2 h-8 outline-none bg-white text-gray-700 placeholder:text-gray-500
-                                    dark:bg-dark-bg dark:text-gray-50 dark:border-gray-700 sm:min-w-36"
+                                class="border-b-2 px-1 md:px-2 h-8 outline-none bg-surface text-ink sm:min-w-36"
                                 type="text"
                                 prop:value=move || name.get()
                                 placeholder=move || t_string!(i18n, rest_client_multipart_part_name).to_owned()
@@ -203,8 +201,8 @@ pub fn RequestBodyFilesPanel(params: ReadSignal<RequestParams>) -> impl IntoView
                                 on:input=on_name_input
                             />
                             <label
-                                class="relative w-full flex items-center h-8 px-1 md:px-2 border-b-2 border-gray-300 dark:border-gray-700 cursor-pointer
-                                    text-gray-700 dark:text-gray-50 bg-white dark:bg-dark-bg"
+                                class="relative w-full flex items-center h-8 px-1 md:px-2 border-b-2 border-line cursor-pointer
+                                    text-ink-muted bg-surface"
                                 class:text-danger=move || !name.get().trim().is_empty() && !loaded.get()
                                 title=move || {
                                     if !name.get().trim().is_empty() && !loaded.get() {
@@ -238,7 +236,7 @@ pub fn RequestBodyFilesPanel(params: ReadSignal<RequestParams>) -> impl IntoView
                             <Button
                                 label=move || "x".to_owned()
                                 title=move || t_string!(i18n, rest_client_multipart_remove_file).to_owned()
-                                class_name="absolute right-0 top-0 hidden group-hover:block text-bold w-8 px-2 text-gray-500 hover:text-danger".to_owned()
+                                class_name="absolute right-0 top-0 hidden group-hover:block text-bold w-8 px-2 text-ink-faint hover:text-danger".to_owned()
                                 button_width=ButtonWidth::Custom
                                 button_height=ButtonHeight::Custom
                                 color=ButtonColor::Custom

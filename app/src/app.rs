@@ -40,11 +40,11 @@ pub fn App() -> impl IntoView {
 
         // content for this welcome page
         <Router>
-            <div class="flex flex-col h-dvh scrollbar-thin scrollbar-thumb-primary scrollbar-track-white dark:scrollbar-track-dark-bg">
+            <div class="flex flex-col h-dvh">
                 <MessageBanner />
 
                 <Navbar />
-                <main class="flex flex-col flex-1 overflow-auto bg-white dark:bg-dark-bg">
+                <main class="flex flex-col flex-1 overflow-auto bg-app">
 
                     <ErrorBoundary fallback=move |errors| {
                         let errors_clear = errors.clone();
@@ -55,9 +55,9 @@ pub fn App() -> impl IntoView {
 
                         view! {
                             <section class="container mx-auto pt-8">
-                                <div class="bg-neutral-100 dark:bg-gray-950 p-8 rounded-lg shadow-md shadow-danger block text-center">
+                                <div class="bg-note p-8 rounded-lg shadow-md shadow-danger block text-center">
                                     <div class="text-5xl font-extrabold text-danger">500</div>
-                                    <ul class="text-3xl text-gray-400">
+                                    <ul class="text-3xl text-ink-faint">
                                         {move || errors.get()
                                             .into_iter()
                                             .map(|(_, error)| view! { <li>{format_error(error)}</li> })
@@ -105,9 +105,9 @@ pub fn NotFound() -> impl IntoView {
     let i18n = use_i18n();
     view! {
         <section class="container mx-auto pt-8">
-            <div class="bg-neutral-100 dark:bg-gray-950 p-8 rounded-lg shadow-md shadow-danger block text-center">
+            <div class="bg-note p-8 rounded-lg shadow-md shadow-danger block text-center">
                 <div class="text-5xl font-extrabold text-danger">404</div>
-                <ul class="text-3xl text-gray-400">
+                <ul class="text-3xl text-ink-faint">
                     <li>{t!(i18n, not_found_page)}</li>
                 </ul>
             </div>

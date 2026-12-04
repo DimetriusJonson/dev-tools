@@ -46,14 +46,14 @@ pub fn compare_text(text1: &str, text2: &str) -> (String, String) {
                                         }
                                         Difference::Add(ref z) => {
                                             text_row1.push_str(&wrap_str(
-                                                "<span class=\"bg-cyan-700\">",
+                                                "<span class=\"bg-diff-mark\">",
                                                 normalize_str(z),
                                                 "</span>",
                                             ));
                                         }
                                         Difference::Rem(ref z) => {
                                             text_row2.push_str(&wrap_str(
-                                                "<span class=\"bg-cyan-700\">",
+                                                "<span class=\"bg-diff-mark\">",
                                                 normalize_str(z),
                                                 "</span>",
                                             ));
@@ -98,7 +98,7 @@ pub fn compare_text(text1: &str, text2: &str) -> (String, String) {
                                     "<tr>{}{}</tr>",
                                     render_td_changed_num(result1.len() + 1),
                                     render_td_text(&wrap_str(
-                                        "<span class=\"bg-cyan-700\">",
+                                        "<span class=\"bg-diff-mark\">",
                                         normalize_str(text),
                                         "</span>"
                                     ))
@@ -139,7 +139,7 @@ pub fn compare_text(text1: &str, text2: &str) -> (String, String) {
                             "<tr>{}{}</tr>",
                             render_td_changed_num(result2.len() + 1),
                             render_td_text(&wrap_str(
-                                "<span class=\"bg-cyan-700\">",
+                                "<span class=\"bg-diff-mark\">",
                                 normalize_str(text),
                                 "</span>"
                             ))
@@ -150,17 +150,17 @@ pub fn compare_text(text1: &str, text2: &str) -> (String, String) {
         }
     }
 
-    result1.insert(0, "<table class=\"table-auto w-full bg-mygray \">".to_owned());
+    result1.insert(0, "<table class=\"table-auto w-full bg-diff \">".to_owned());
     result1.push("</table>".to_owned());
 
-    result2.insert(0, "<table class=\"table-auto w-full bg-mygray \">".to_owned());
+    result2.insert(0, "<table class=\"table-auto w-full bg-diff \">".to_owned());
     result2.push("</table>".to_owned());
 
     (result1.join("\n"), result2.join("\n"))
 }
 
 fn render_td_changed_num(num: usize) -> String {
-    format!("<td class=\"w-10 bg-green-700 border-r pl-2\">{}</td>", num)
+    format!("<td class=\"w-10 bg-diff-line border-r pl-2\">{}</td>", num)
 }
 
 fn render_td_num(num: usize) -> String {

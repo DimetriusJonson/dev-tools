@@ -44,11 +44,11 @@ pub fn RestClientCUrlButton(
 
     view! {
 
-        <div class="w-10 h-8dvh md:h-10 inline-flex items-center justify-center hover:bg-sky-500/30 dark:hover:bg-sky-300/30 cursor-pointer rounded-xl p-2 border border-gray-500"
+        <div class="w-10 h-8dvh md:h-10 inline-flex items-center justify-center hover:bg-curl-hover cursor-pointer rounded-xl p-2 border border-line-hover"
             title=move || t_string!(i18n, rest_client_curl_import_title)
             on:click=on_import_c_url
         >
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1021 854" class="stroke-sky-500 dark:stroke-sky-300">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1021 854" class="stroke-curl">
                 <g fill="none" stroke-width="34" transform="translate(17 17)">
                     <circle cx="58" cy="529" r="58"/>
                     <circle cx="58" cy="263" r="58"/>

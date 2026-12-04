@@ -91,13 +91,13 @@ pub fn UrlEncoderPage() -> impl IntoView {
 
             <div class="relative flex-1 min-h-0 overflow-y-auto flex flex-col gap-4 w-full">
                 { move || view! {
-                    <div class="flex-1 min-h-0 overflow-y-auto text-black dark:text-white px-3 py-2 rounded-md shadow-inner border bg-white dark:bg-dark-bg border-gray-300 dark:border-gray-700">
+                    <div class="flex-1 min-h-0 overflow-y-auto text-ink px-3 py-2 rounded-md shadow-inner border bg-surface border-line">
                         <pre class="whitespace-pre-wrap wrap-break-word break-all"><code>{dst_url}</code></pre>
 
                         <Button
                             label=move || "⧉".to_owned()
                             title=move || t_string!(i18n, copy_to_clipboard_btn_label).to_owned()
-                            class_name="absolute right-1 top-4 text-bold w-8 text-gray-500 hover:text-green-500 z-1000".to_owned()
+                            class_name="absolute right-1 top-4 text-bold w-8 text-ink-faint hover:text-primary z-1000".to_owned()
                             button_width=ButtonWidth::Custom
                             button_height=ButtonHeight::Custom
                             color=ButtonColor::Custom

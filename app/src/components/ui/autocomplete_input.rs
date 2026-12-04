@@ -81,12 +81,12 @@ pub fn AutocompleteInput(
     };
 
     let input_classes = match input_style {
-        AutocompleteInputStyle::Normal => "border rounded-lg p-1 md:p-2 h-8 md:h-10 focus:outline-4 focus:outline-blue-400/20 dark:focus:outline-blue-200/20".to_owned(),
+        AutocompleteInputStyle::Normal => "border rounded-lg p-1 md:p-2 h-8 md:h-10 focus:outline-4 focus:outline-focus-outline".to_owned(),
         AutocompleteInputStyle::Compact => "border-b-2 px-1 md:px-2 h-8 outline-none".to_owned(),
     };
 
     view! {
-        <div class={format!("relative dark:text-white {}", class_name)}>
+        <div class={format!("relative {}", class_name)}>
             <input
                 type="text"
                 placeholder=placeholder_memo
@@ -94,30 +94,20 @@ pub fn AutocompleteInput(
                 class={format!("w-full {} text-xs md:text-base
         transition-[background-color,border-color,box-shadow,color]
         duration-294
-        
-        bg-white
-        border-gray-300
-        dark:bg-dark-bg
-        dark:text-gray-50 
-        dark:border-gray-700 
-        hover:ring-gray-400
-        hover:border-gray-400
-        dark:hover:ring-gray-500
-        dark:hover:border-gray-500
-        focus:ring-indigo-400 
-        focus:border-indigo-400
-        active:ring-indigo-400 
-        active:border-indigo-400 
-        dark:active:ring-indigo-400 
-        dark:active:border-indigo-400 
-        dark:focus:ring-indigo-400 
-        dark:focus:border-indigo-400
+
+        bg-surface
+        border-line
+        text-ink
+        hover:ring-line-hover
+        hover:border-line-hover
+        focus:ring-focus
+        focus:border-focus
+        active:ring-focus
+        active:border-focus
 
         disabled:text-weak
-        disabled:bg-disabled-bg
-        disabled:dark:border-bg-dark-bg
-        disabled:border-bg-white
-        disabled:placeholder:text-gray-500/30", input_classes)}
+        disabled:bg-surface-disabled
+        disabled:border-line", input_classes)}
                 prop:value=value
                 on:input=move |ev| {
                     let val = event_target_value(&ev);
@@ -136,7 +126,7 @@ pub fn AutocompleteInput(
 
             <Show when=move || is_open.get() && !filtered_options.read().is_empty()>
                 {view! {
-                        <ul class="fixed z-50 w-fit mt-1 max-h-60 overflow-auto bg-white dark:bg-dark-bg border border-gray-300 dark:border-gray-700 rounded-lg">
+                        <ul class="fixed z-50 w-fit mt-1 max-h-60 overflow-auto bg-surface border border-line rounded-lg">
                             <ForEnumerate
                                 each=move || filtered_options.get()
                                 key=|option| option.to_owned()
@@ -144,7 +134,7 @@ pub fn AutocompleteInput(
                                     let opt_clone = option.to_owned();
                                     view! {
                                         <li
-                                            class="px-4 py-2 text-sm text-gray-700 dark:text-gray-50 hover:bg-blue-50 hover:text-blue-900 cursor-pointer transition-colors duration-150"
+                                            class="px-4 py-2 text-sm text-ink-muted hover:bg-list-hover hover:text-list-hover-ink cursor-pointer transition-colors duration-150"
                                             class=(["bg-blue-500", "text-white"], move || focused_idx.get() == Some(index.get()))
                                             on:click=move |_| {
                                                 set_value.set(opt_clone.to_owned());

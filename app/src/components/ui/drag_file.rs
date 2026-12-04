@@ -12,16 +12,12 @@ pub fn DragFile(
 
     view! {
         <div class="w-full max-w-md ">
-            <div id="dropZone" class="w-full h-52 border-2 border-dashed border-green-500 rounded-xl flex flex-col justify-center items-center
-                transition-all duration-300 ease-in-out cursor-pointer 
-                bg-white dark:bg-dark-bg 
-                hover:bg-green-50/30
-                dark:hover:bg-dark-bg
-                dark:hover:ring-primary
-                dark:hover:border-primary
+            <div id="dropZone" class="w-full h-52 border-2 border-dashed border-dropzone-accent rounded-xl flex flex-col justify-center items-center
+                transition-all duration-300 ease-in-out cursor-pointer
+                bg-surface
+                hover:bg-dropzone
 
-                text-green-500 
-                dark:hover:text-primary
+                text-dropzone-accent
                 "
 
                 on:dragenter=active_drop_zone_handler
@@ -58,7 +54,7 @@ pub fn DragFile(
                         <polyline points="17 8 12 3 7 8"></polyline>
                         <line x1="12" y1="3" x2="12" y2="15"></line>
                     </svg>
-                    <div id="dragText" class="mt-3 text-gray-600 text-base font-medium text-center">
+                    <div id="dragText" class="mt-3 text-ink-muted text-base font-medium text-center">
                         <p>{t!(i18n, drag_file_descr_1)}</p>
                         <p>{t!(i18n, drag_file_descr_2)}</p>
                     </div>

@@ -13,10 +13,8 @@ pub fn CheckboxWithLabel(
     view! {
         <div class="flex relative items-center">
             <input class={format!("peer h-8 w-8 cursor-pointer appearance-none rounded-lg border
-            border-gray-300
-            dark:border-gray-700 
-            bg-white
-            dark:bg-dark-bg 
+            border-line
+            bg-surface
             transition-colors 
             checked:border-primary 
             checked:bg-primary 
@@ -34,7 +32,7 @@ pub fn CheckboxWithLabel(
             name={name.to_owned()}
             title=title
             />
-            <label class="h-full cursor-pointer pl-2 text-gray-700 dark:text-gray-50 peer-disabled:cursor-not-allowed peer-disabled:text-slate-400" for={name.to_owned()}>{label}</label>
+            <label class="h-full cursor-pointer pl-2 text-ink-muted peer-disabled:cursor-not-allowed peer-disabled:text-weak" for={name.to_owned()}>{label}</label>
             <svg class="pointer-events-none absolute left-0 top-1 h-8 w-8 -rotate-90 fill-black stroke-black opacity-0 transition-all duration-300 
                 peer-checked:rotate-0 peer-checked:opacity-100 peer-disabled:cursor-not-allowed" 
                 viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" role="graphics-symbol">

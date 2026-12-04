@@ -155,7 +155,7 @@ pub fn WsdlPage() -> impl IntoView {
     });
 
     view! {
-        <div class="flex overflow-y-auto dark:text-white max-w-screen h-screen md:h-[95dvh] text-xs md:text-base">
+        <div class="flex overflow-y-auto max-w-screen h-screen md:h-[95dvh] text-xs md:text-base">
             <WsdlExplorer
                 node_ref=explorer_ref
                 on_create_project=on_create_project

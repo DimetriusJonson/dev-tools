@@ -71,11 +71,9 @@ pub fn Button(
     let base_classes = "rounded-3xl font-medium justify-center items-center transition-[background-color,border-color,box-shadow,color] duration-294".to_owned();
 
     let variant_classes = match color {
-        ButtonColor::Primary => "bg-primary hover:bg-primary/80 text-black".to_owned(),
+        ButtonColor::Primary => "bg-primary hover:bg-primary/80 text-primary-ink".to_owned(),
         ButtonColor::Success => "bg-emerald-800 hover:bg-emerald-800/80 text-white".to_owned(),
-        ButtonColor::Light => {
-            "bg-gray-200 dark:hover:bg-gray-50 hover:bg-gray-300 text-black".to_owned()
-        }
+        ButtonColor::Light => "bg-surface-alt hover:bg-surface-alt-hover text-ink".to_owned(),
         ButtonColor::Danger => "bg-red-800 hover:bg-red-800/80 text-white".to_owned(),
         ButtonColor::Custom => "".to_owned(),
     };
@@ -122,7 +120,7 @@ pub fn Button(
                 when=move || loading_memo.get()
                 fallback=move || view! { <ButtonLabel label_memo label_type /> }
             >
-                <svg class="animate-spin [animation-duration:500ms] h-5 w-5 text-black" xmlns="http://w3.org" fill="none" viewBox="0 0 24 24">
+                <svg class="animate-spin [animation-duration:500ms] h-5 w-5" xmlns="http://w3.org" fill="none" viewBox="0 0 24 24">
                     <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                     <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                 </svg>

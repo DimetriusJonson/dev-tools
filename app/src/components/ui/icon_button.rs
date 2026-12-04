@@ -47,11 +47,11 @@ pub fn IconButton(
                 };
                 let colors = match color.get() {
                     IconButtonColor::Plain => {
-                        "border-gray-300 dark:border-gray-700 text-weak hover:border-primary hover:text-primary"
+                        "border-line text-weak hover:border-primary hover:text-primary"
                     }
-                    IconButtonColor::Accent => "border-primary bg-primary text-black",
+                    IconButtonColor::Accent => "border-primary bg-primary text-primary-ink",
                     IconButtonColor::Light => {
-                        "border-gray-300 dark:border-gray-700 bg-gray-200 text-black hover:bg-gray-300 dark:bg-dark-bg dark:text-gray-50 dark:hover:bg-gray-800"
+                        "border-line bg-surface-alt text-ink hover:bg-surface-alt-hover"
                     }
                     IconButtonColor::Danger => {
                         "border-red-800 bg-red-800 text-white hover:bg-red-800/80"

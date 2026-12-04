@@ -120,7 +120,7 @@ where
                         <Button
                             label=move || "x".to_owned()
                             title=move || t_string!(i18n, delete_btn).to_owned()
-                            class_name="absolute right-0 top-0 hidden group-hover:block text-bold w-8 px-2 text-gray-500 hover:text-danger".to_owned()
+                            class_name="absolute right-0 top-0 hidden group-hover:block text-bold w-8 px-2 text-ink-faint hover:text-danger".to_owned()
                             button_width=ButtonWidth::Custom
                             button_height=ButtonHeight::Custom
                             color=ButtonColor::Custom

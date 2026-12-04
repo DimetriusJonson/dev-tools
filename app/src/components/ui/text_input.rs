@@ -19,54 +19,36 @@ pub fn TextInput(
     view! {
             <input node_ref=node_ref
                 class={format!("px-1 md:px-4 py-2 rounded-md shadow-inner
-            text-gray-700 
-            placeholder:text-gray-500 
-            dark:text-gray-50 
+            text-ink-muted
 
-            autofill:bg-blue-300/20  
-            dark:autofill:bg-gray-50
+            autofill:bg-autofill
 
             focus:outline-4
             border
 
             transition-[background-color,border-color,box-shadow,color]
             duration-294
-            
-            hover:ring-gray-400
-            hover:border-gray-400
-            dark:hover:ring-gray-500
-            dark:hover:border-gray-500
-            bg-white
-            dark:bg-dark-bg
-            border-gray-300
-            dark:border-gray-700
-            focus:ring-indigo-400 
-            focus:border-indigo-400
-            active:ring-indigo-400 
-            active:border-indigo-400 
-            dark:active:ring-indigo-400 
-            dark:active:border-indigo-400 
-            dark:focus:ring-indigo-400 
-            dark:focus:border-indigo-400
-            focus:outline-blue-200/20
+
+            hover:ring-line-hover
+            hover:border-line-hover
+            bg-surface
+            border-line
+            focus:ring-focus
+            focus:border-focus
+            active:ring-focus
+            active:border-focus
+            focus:outline-focus-outline
             aria-invalid:border-danger
-            aria-invalid:dark:border-danger
-            aria-invalid:dark:bg-danger-bg
-            aria-invalid:focus:ring-danger 
+            aria-invalid:bg-danger-bg
+            aria-invalid:focus:ring-danger
             aria-invalid:focus:border-danger
-            aria-invalid:active:ring-danger 
+            aria-invalid:active:ring-danger
             aria-invalid:active:border-danger
             aria-invalid:focus:outline-danger/20
-            aria-invalid:dark:focus:ring-danger 
-            aria-invalid:dark:focus:border-danger 
-            aria-invalid:dark:active:ring-danger 
-            aria-invalid:dark:active:border-danger
 
             disabled:text-weak
-            disabled:bg-disabled-bg
-            disabled:dark:border-bg-dark-bg
-            disabled:border-bg-white
-            disabled:placeholder:text-gray-500/30
+            disabled:bg-surface-disabled
+            disabled:border-line
 
             {}
             ", class_name)}

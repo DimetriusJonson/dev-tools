@@ -54,32 +54,21 @@ pub fn SelectInput(
         transition-[background-color,border-color,box-shadow,color]
         duration-294
 
-        focus:outline-blue-400/20
-        dark:focus:outline-blue-200/20
-        bg-white
-        border-gray-300
-        dark:bg-dark-bg
-        text-black
-        dark:text-gray-50 
-        dark:border-gray-700 
-        hover:ring-gray-400
-        hover:border-gray-400
-        dark:hover:ring-gray-500
-        dark:hover:border-gray-500
-        focus:ring-indigo-400 
-        focus:border-indigo-400
-        active:ring-indigo-400 
-        active:border-indigo-400 
-        dark:active:ring-indigo-400 
-        dark:active:border-indigo-400 
-        dark:focus:ring-indigo-400 
-        dark:focus:border-indigo-400
+        focus:outline-focus-outline
+        bg-surface
+        border-line
+        text-ink
+        hover:ring-line-hover
+        hover:border-line-hover
+        focus:ring-focus
+        focus:border-focus
+        active:ring-focus
+        active:border-focus
 
         disabled:text-weak
-        disabled:bg-disabled-bg
-        disabled:dark:border-bg-dark-bg
-        disabled:border-bg-white
-        disabled:placeholder:text-gray-500/30
+        disabled:bg-surface-disabled
+        disabled:border-line
+
         {}
 
         ", class_name)}
@@ -94,7 +83,7 @@ pub fn SelectInput(
           {move ||  {
                 options_memo.get().into_iter()
                 .map(|option| view! {
-                    <option class="dark:bg-dark-bg" value={option.0.to_owned()} selected={move || option.0 == Some(value.get())}>{option.1}</option>
+                    <option value={option.0.to_owned()} selected={move || option.0 == Some(value.get())}>{option.1}</option>
                 }).collect::<Vec<_>>()
             }}
 

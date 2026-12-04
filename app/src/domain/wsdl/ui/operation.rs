@@ -128,7 +128,7 @@ fn tool_button(
             color=ButtonColor::Custom
             button_width=ButtonWidth::Custom
             button_height=ButtonHeight::Custom
-            class_name="text-bold w-8 px-2 text-gray-500 hover:text-green-500".to_owned()
+            class_name="text-bold w-8 px-2 text-ink-faint hover:text-primary".to_owned()
             on_click=move |_| on_click.run(())
         />
     }
@@ -147,7 +147,7 @@ fn icon_button(
 
     view! {
         <div
-            class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-gray-500 hover:text-green-500 cursor-pointer"
+            class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-ink-faint hover:text-primary cursor-pointer"
             class:opacity-40=move || dimmed()
             class:cursor-not-allowed=move || blocked()
             title=title

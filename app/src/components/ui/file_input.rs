@@ -12,16 +12,15 @@ pub fn FileInput(
             font-medium 
             file:h-7 md:file:h-10 
             text-sm md:text-base 
-            text-white
+            text-ink
             file:mr-4 
             md:file:py-2 
             file:px-4
             file:rounded-md 
             file:border-0
             file:text-sm md:file:text-base 
-            file:bg-gray-200 file:text-black
-            hover:file:bg-gray-300 
-            dark:hover:file:bg-gray-50" 
+            file:bg-surface-alt file:text-ink
+            hover:file:bg-surface-alt-hover" 
             />
     }
 }

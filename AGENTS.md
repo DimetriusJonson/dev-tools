@@ -47,5 +47,6 @@ No SSR: `server/src/app_router/index_router.rs` returns a static loading shell a
 - REST client requests are proxied through `/rest_client_send`; HTML previews go through the proxy middleware. Do not switch to direct browser fetch.
 - `index_router` caches the rendered shell in a process-wide `RwLock`; restart the server after editing it.
 - Tailwind v4 input is `style/tailwind.css`; `cargo leptos` needs `LEPTOS_TAILWIND_VERSION` to fetch the pinned CLI.
+- Theme colours are CSS variables in `style/tailwind.css`: `:root` is the light palette, `html.dark`/`html[data-theme="dark"]` the dark one, mapped to utilities through `@theme inline`. Components ask for semantic names (`bg-surface`, `text-ink`, `border-line`, `bg-surface-alt`), never for a Tailwind colour plus a `dark:` twin; global element styling (body, form controls, placeholder, scrollbar, selection) lives in the `@layer base` block there too.
 - `cargo fmt --all` rewrites many untouched files (the repo is not fmt-clean) and stable rustfmt ignores the unstable options in `rustfmt.toml`. Format only files you changed.
 - Release is triggered by pushing a `v*` tag; CI builds Tauri bundles. App version is `[workspace.package] version` in root `Cargo.toml`; `just github-release <version>` tags and force-pushes.

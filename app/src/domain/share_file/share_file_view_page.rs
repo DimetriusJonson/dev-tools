@@ -64,7 +64,7 @@ pub fn ShareFileViewPage() -> impl IntoView {
     let (code_lang, set_code_lang) = signal("text".to_owned());
 
     view! {
-        <div class="flex flex-col items-center justify-center gap-4 py-12 text-xs md:text-base dark:text-white">
+        <div class="flex flex-col items-center justify-center gap-4 py-12 text-xs md:text-base ">
             {move || share_info_resource.get().map(|info| {
                 info.map(|info|{
                     let is_image = info.is_image();

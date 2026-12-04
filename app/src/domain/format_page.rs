@@ -337,7 +337,7 @@ pub fn FormatPage(
 
             // RIGHT SIDE
             <div node_ref=right_panel_ref class="overflow-y-auto flex flex-col gap-4 h-[35dvh] md:h-[90dvh]">
-                    <div class=format!("relative flex-1 overflow-y-auto text-black dark:text-white {}", TEXTAREA_BORDER_CLASSES)>
+                    <div class=format!("relative flex-1 overflow-y-auto text-ink {}", TEXTAREA_BORDER_CLASSES)>
                         { move || view! {
                             <CodeMirrorEditor
                                 element_id=format!("{}-code-editor", name)
@@ -352,7 +352,7 @@ pub fn FormatPage(
                             <Button
                                 label=move || "⧉".to_owned()
                                 title=move || t_string!(i18n, copy_to_clipboard_btn_label).to_owned()
-                                class_name="text-bold w-8 px-2 text-gray-500 hover:text-green-500".to_owned()
+                                class_name="text-bold w-8 px-2 text-ink-faint hover:text-primary".to_owned()
                                 button_width=ButtonWidth::Custom
                                 button_height=ButtonHeight::Custom
                                 color=ButtonColor::Custom
@@ -364,7 +364,7 @@ pub fn FormatPage(
                             <Button
                                 label=move || "".to_owned()
                                 title=move || t_string!(i18n, share_file_btn_label).to_owned()
-                                class_name="text-bold w-8 px-2 text-gray-500 hover:text-green-500".to_owned()
+                                class_name="text-bold w-8 px-2 text-ink-faint hover:text-primary".to_owned()
                                 label_type=ButtonLabel::Share
                                 button_width=ButtonWidth::Custom
                                 button_height=ButtonHeight::Custom

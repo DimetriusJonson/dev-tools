@@ -169,24 +169,24 @@ pub fn RequestResultPanel(
             <div class="flex-1 overflow-y-auto flex">
                 <div node_ref=tab_body_ref class="flex flex-col gap-4 w-full">
                     <div class="flex justify-between">
-                        <span class="dark:text-white">{move || format!("Status: {}", request_result.read_untracked().status_code().get())}</span>
+                        <span>{move || format!("Status: {}", request_result.read_untracked().status_code().get())}</span>
                         <Show when=move || { request_result.read_untracked().size().read().is_some() }>
-                            <span class="dark:text-white">{move || format!("Size: {}", size::Size::from_bytes(request_result.read_untracked().size().get().unwrap_or_default()))}</span>
+                            <span>{move || format!("Size: {}", size::Size::from_bytes(request_result.read_untracked().size().get().unwrap_or_default()))}</span>
                         </Show>
-                        <span class="dark:text-white">{move || format_request_time(request_result.read_untracked().request_time().get())}</span>
+                        <span>{move || format_request_time(request_result.read_untracked().request_time().get())}</span>
                         <div class="flex">
                             <div class="px-4 flex items-center gap-3 cursor-pointer">
                                 <input type="checkbox" id="save-response" class="h-4 w-4"
                                     bind:value=(params.read_untracked().save_response(), params.read_untracked().set_save_response())
                                     prop:checked=params.read_untracked().save_response()
                                     />
-                                <label for="save-response" class="dark:text-white">Save</label>
+                                <label for="save-response">Save</label>
                             </div>
 
                             <Button
                                 label=move || "👁".to_owned()
                                 title=move || if proxy_allow.get() { t_string!(i18n, rest_client_response_html_preview_with_proxy).to_owned() } else { t_string!(i18n, rest_client_response_html_preview).to_owned() }
-                                class_name="w-6 dark:text-white text-black".to_owned()
+                                class_name="w-6 text-ink".to_owned()
                                 class:hidden=move || request_result.read_untracked().lang().read().as_str() != "html"
                                 class:border=move || show_preview_html.get() != ShowPreviewHtml::None
                                 button_width=ButtonWidth::Custom
@@ -210,7 +210,7 @@ pub fn RequestResultPanel(
                             <Button
                                 label=move || "¶".to_owned()
                                 title=move || t_string!(i18n, rest_client_result_format_title).to_owned()
-                                class_name="text-bold w-8 px-2 text-gray-500 hover:text-green-500".to_owned()
+                                class_name="text-bold w-8 px-2 text-ink-faint hover:text-primary".to_owned()
                                 class:hidden=move || request_result.read_untracked().lang().read().as_str() != "xml" && request_result.read_untracked().lang().read().as_str() != "json"
                                 button_width=ButtonWidth::Custom
                                 button_height=ButtonHeight::Custom
@@ -223,7 +223,7 @@ pub fn RequestResultPanel(
                             <Button
                                 label=move || "#".to_owned()
                                 title=move || t_string!(i18n, rest_client_result_unescape_title).to_owned()
-                                class_name="text-bold w-8 px-2 text-gray-500 hover:text-green-500".to_owned()
+                                class_name="text-bold w-8 px-2 text-ink-faint hover:text-primary".to_owned()
                                 class:hidden=move || request_result.read_untracked().lang().read().as_str() != "xml" && request_result.read_untracked().lang().read().as_str() != "json"
                                 button_width=ButtonWidth::Custom
                                 button_height=ButtonHeight::Custom
@@ -236,7 +236,7 @@ pub fn RequestResultPanel(
                             <Button
                                 label=move || "⧉".to_owned()
                                 title=move || t_string!(i18n, copy_to_clipboard_btn_label).to_owned()
-                                class_name="text-bold w-8 px-2 text-gray-500 hover:text-green-500".to_owned()
+                                class_name="text-bold w-8 px-2 text-ink-faint hover:text-primary".to_owned()
                                 button_width=ButtonWidth::Custom
                                 button_height=ButtonHeight::Custom
                                 color=ButtonColor::Custom
@@ -272,8 +272,8 @@ pub fn RequestResultPanel(
                 </div>
 
                 <div node_ref=tab_headers_ref class="flex flex-col md:flex-row gap-4 pt-4 text-xs md:text-base w-full">
-                    <div class="overflow-auto rounded-md border border-gray-300 dark:border-gray-700 shadow-sm w-full">
-                        <div class="h-0 flex flex-col gap-4 px-4 dark:text-white whitespace-pre-wrap wrap-break-word break-all" inner_html={move || render_headers(request_result.read_untracked().headers().get())}/>
+                    <div class="overflow-auto rounded-md border border-line shadow-sm w-full">
+                        <div class="h-0 flex flex-col gap-4 px-4 whitespace-pre-wrap wrap-break-word break-all" inner_html={move || render_headers(request_result.read_untracked().headers().get())}/>
                     </div>
                 </div>
 
