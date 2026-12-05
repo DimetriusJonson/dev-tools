@@ -118,7 +118,7 @@ pub fn ShareFileViewPage() -> impl IntoView {
                             </div>
                         </section>
 
-                        <div class="flex flex-wrap items-center gap-2">
+                        <div class="flex flex-wrap items-center justify-center gap-2">
                             <ButtonLink label=move || t_display!(i18n, share_file_view_download_file, file_name = file_name.to_owned()).to_string() href={dowload_url.to_owned()} button_width=ButtonLinkWidth::Auto
                                 color=move || ButtonLinkColor::Primary prop:download=download_file_name />
 
