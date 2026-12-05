@@ -44,6 +44,7 @@ jobs:
       # A tag that disagrees with `[workspace.package] version` makes the app announce a version
       # no release provides, and the updater then never offers an update.
       - name: Check the tag against the app version
+        shell: bash
         run: |
           VERSION=$(python3 -c "import tomllib;print(tomllib.load(open('Cargo.toml','rb'))['workspace']['package']['version'])")
           if [ "$GITHUB_EVENT_NAME" = "push" ]; then
@@ -57,9 +58,6 @@ jobs:
           fi
           echo "TAG=$TAG" >> "$GITHUB_ENV"
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-
-      - name: Validate the localized release notes
-        run: python3 .github/scripts/check_release_notes.py --version "${{ env.VERSION }}"
 
       - name: Install Linux deps
         if: matrix.platform == 'ubuntu-latest'
@@ -131,6 +129,7 @@ jobs:
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          python3 .github/scripts/check_release_notes.py --version "$VERSION"
 
       - name: Build the updater manifest
         run: |
