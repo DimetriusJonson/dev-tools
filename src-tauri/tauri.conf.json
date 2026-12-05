@@ -18,13 +18,10 @@
   "bundle": {
     "active": true,
     "createUpdaterArtifacts": true,
-    "targets": [
-      "dmg",
-      "nsis",
-      "deb",
-      "rpm",
-      "appimage"
-    ],
+		"category": "DeveloperTool",
+		"targets": "all",
+		"shortDescription": "XML, JSON and URL tools for web developers",
+		"longDescription": "Format and unescape XML/JSON, encode and decode URLs, and compare text snippets in a fast native desktop app.",
     "icon": [
       "icons/icon.icns",
       "icons/icon.ico",
@@ -51,6 +48,7 @@
   },
   "plugins": {
     "updater": {
+			"requireSignedVersion": true,
       "windows": {
         "installMode": "passive"
       },
