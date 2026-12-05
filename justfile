@@ -2,6 +2,7 @@
 # Install just: cargo install just
 
 set dotenv-load := true
+set export := true
 
 # Default recipe - show available commands
 default:
@@ -13,10 +14,17 @@ build:
 tauri-dev:
     LEPTOS_TAILWIND_VERSION="v4.3.3" TAURI_SIGNING_PRIVATE_KEY=$(cat ~/.tauri/dev-tools.key) cargo tauri dev
 
+# Tag and push `v<version>`; the release workflow triggers on `v*`, so a bare version never builds.
 github-release version:
-    git tag -a {{version}} -m "release {{version}}"
-    git push origin -f {{version}}   
+    #!/usr/bin/env bash
+    set -e
+    TAG="v${version#v}"
+    git tag -a "$TAG" -m "release $TAG"
+    git push origin -f "$TAG"
 
 github-release-fix version:
-    git tag -f {{version}} -m "release {{version}}"
-    git push origin -f {{version}}   
+    #!/usr/bin/env bash
+    set -e
+    TAG="v${version#v}"
+    git tag -f "$TAG" -m "release $TAG"
+    git push origin -f "$TAG"   
