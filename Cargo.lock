@@ -145,7 +145,7 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
 name = "app"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "anyhow",
  "axum",
@@ -2075,7 +2075,7 @@ dependencies = [
 
 [[package]]
 name = "frontend"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "app",
  "console_error_panic_hook",
@@ -4487,7 +4487,7 @@ dependencies = [
 
 [[package]]
 name = "model"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -6497,7 +6497,7 @@ dependencies = [
 
 [[package]]
 name = "server"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -8598,7 +8598,7 @@ dependencies = [
 
 [[package]]
 name = "webdev_useful_tools"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "clap",
  "keyring",

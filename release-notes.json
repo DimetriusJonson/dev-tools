@@ -2,5 +2,9 @@
   "0.6.3": {
     "en": "Bug fixes and UI improvements.",
     "ru": "Исправления ошибок и улучшения интерфейса."
+  },
+  "0.6.4": {
+    "en": "The app now announces new releases and installs them from inside the window: check, download and restart. macOS builds ship an updater package again, so Mac users get updates too.",
+    "ru": "Приложение само сообщает о новых релизах и устанавливает их в окне: проверка, загрузка и перезапуск. Сборки для macOS снова содержат пакет обновления, поэтому обновления доходят и до Mac."
   }
 }
