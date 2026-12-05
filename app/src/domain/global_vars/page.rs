@@ -285,11 +285,11 @@ pub fn GlobalVarsPage() -> impl IntoView {
             </Show>
 
             <div class="overflow-x-auto rounded-2xl border border-line bg-surface shadow-panel">
-                <table class="w-full text-[13px]">
+                <table class="w-full min-w-[560px] table-fixed text-[13px]">
                     <thead class="text-left">
                         <tr class="border-b border-line bg-surface-alt">
                             <th class="px-3 py-2 w-12"></th>
-                            <th class="px-3 py-2 text-[12px] font-bold uppercase text-ink-faint">{move || t_string!(i18n, vars_name).to_string()}</th>
+                            <th class="px-3 py-2 w-[30%] text-[12px] font-bold uppercase text-ink-faint">{move || t_string!(i18n, vars_name).to_string()}</th>
                             <th class="px-3 py-2 text-[12px] font-bold uppercase text-ink-faint">{move || t_string!(i18n, vars_value).to_string()}</th>
                             <th class="px-3 py-2 w-40"></th>
                         </tr>
