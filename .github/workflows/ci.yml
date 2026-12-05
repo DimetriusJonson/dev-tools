@@ -48,7 +48,7 @@ jobs:
 
       - name: Lint the workflows
         run: |
-          bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash) "$RUNNER_TEMP" >/dev/null
+          bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash) latest "$RUNNER_TEMP" >/dev/null
           "$RUNNER_TEMP/actionlint" -color
 
   updater-endpoint:
