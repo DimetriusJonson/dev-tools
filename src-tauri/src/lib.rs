@@ -9,14 +9,14 @@ use tauri::tray::{MouseButton, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, WindowEvent};
 use tauri::{Url, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_log::{Target, TargetKind};
-use tauri_plugin_updater::UpdaterExt;
 
 mod secrets;
+mod update;
 
 pub(crate) use secrets::KeyringSecrets;
 
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
-struct ServerTask(tauri::async_runtime::JoinHandle<()>);
+pub(crate) struct ServerTask(pub(crate) tauri::async_runtime::JoinHandle<()>);
 
 fn start_backend_server(
     app_handle: &AppHandle,
@@ -85,6 +85,13 @@ pub fn run(port: Option<u16>, remote_server_url: Option<String>, no_start_server
             }
         }))
         .plugin(tauri_plugin_updater::Builder::new().build())
+        // The banner drives updates from the webview: it asks for the announcement, installs it
+        // and restarts, instead of the silent auto-install the shell used to run on startup.
+        .invoke_handler(tauri::generate_handler![
+            update::check_update,
+            update::install_update,
+            update::restart_app
+        ])
         .setup(move |app| {
             let port = port.unwrap_or(3005);
             let remote_server_url =
@@ -152,39 +159,6 @@ pub fn run(port: Option<u16>, remote_server_url: Option<String>, no_start_server
                 })
                 .build(app)?;
 
-            // Spawn background task to check for update automatically on start
-            let app_handle = app.handle().clone();
-            tauri::async_runtime::spawn(async move {
-                match app_handle
-                    .updater_builder()
-                    .on_before_exit({
-                        let app_handle = app_handle.clone();
-                        move || {
-                            if let Some(task) = app_handle.try_state::<ServerTask>() {
-                                task.0.abort();
-                                println!("Backend server terminated successfully.");
-                            }
-                            info!("Clear cache...");
-                            clear_webview_cache(&app_handle);
-                        }
-                    })
-                    .build()
-                {
-                    Ok(updater) => {
-                        if let Ok(Some(update)) = updater.check().await {
-                            match update.download_and_install(|_, _| {}, || {}).await {
-                                Ok(_) => {
-                                    info!("Update downloaded successfully. Restarting...");
-                                    app_handle.restart();
-                                }
-                                Err(err) => error!("Failed to download update: {}", err),
-                            }
-                        }
-                    }
-                    Err(err) => error!("Cant build updater {}", err),
-                };
-            });
-
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -198,7 +172,7 @@ pub fn run(port: Option<u16>, remote_server_url: Option<String>, no_start_server
         .unwrap_or_else(|err| error!("error while running tauri application: {}", err));
 }
 
-fn clear_webview_cache(app: &AppHandle) {
+pub(crate) fn clear_webview_cache(app: &AppHandle) {
     if let Ok(cache_dir) = app.path().app_cache_dir() {
         // 1. Clear Chromium / WebKit Network Caches
         let target_cache = cache_dir.join("Cache");

@@ -1,8 +1,19 @@
 {
-  "identifier": "default", 
-  "permissions": [
-    "core:default",
-    "log:default",
-    "updater:default"
+  "capabilities": [
+    {
+      "identifier": "default",
+      "windows": ["main"],
+      "permissions": ["core:default", "log:default", "updater:default"]
+    },
+    {
+      "identifier": "loopback-updates",
+      "description": "Lets the app page, served by the embedded server or loaded from the hosted site, drive the updater.",
+      "windows": ["main"],
+      "local": false,
+      "remote": {
+        "urls": ["http://127.0.0.1:*", "http://localhost:*", "https://dev-tools-rust.vercel.app"]
+      },
+      "permissions": ["allow-check-update", "allow-install-update", "allow-restart-app"]
+    }
   ]
 }

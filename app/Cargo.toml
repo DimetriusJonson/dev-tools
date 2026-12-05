@@ -36,10 +36,13 @@ getset.workspace=true
 rexie.workspace=true
 serde-wasm-bindgen.workspace=true
 leptos-use-fn-debounce-throttle.workspace=true
+# The desktop shell is reached through `window.__TAURI__`, so the JS interop crates are needed
+# by the plain `csr` build too, not only when hydrating.
+wasm-bindgen.workspace = true
 wasm-bindgen-futures.workspace = true
+js-sys.workspace = true
 
 tracing = { workspace = true, optional = true }
-wasm-bindgen = { workspace = true, optional = true }
 console_error_panic_hook = { workspace = true, optional = true }
 axum = { workspace = true, optional = true }
 leptos_axum = { workspace = true, optional = true }
@@ -47,7 +50,6 @@ tokio = { workspace = true, optional = true }
 tower = { workspace = true, optional = true }
 tower-http = { workspace = true, optional = true }
 anyhow = { workspace = true, optional = true }
-js-sys = { workspace = true, optional = true }
 sqlx = { workspace = true, optional = true }
 reqwest = { workspace = true, optional = true }
 
@@ -60,9 +62,7 @@ leptos_i18n_build.workspace = true
 default = ["csr"]
 csr = ["leptos/csr"]
 hydrate = [
-    "leptos/hydrate", 
-    "dep:console_error_panic_hook", 
-    "dep:wasm-bindgen", 
-    "dep:js-sys", 
-    "leptos_i18n/hydrate", 
+    "leptos/hydrate",
+    "dep:console_error_panic_hook",
+    "leptos_i18n/hydrate",
     "leptos_i18n_build/hydrate",]

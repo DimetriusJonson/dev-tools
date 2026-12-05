@@ -1,7 +1,10 @@
 use crate::i18n::*;
 use crate::{
-    common::ui_utils::is_dev_tools_site, components::layout::language_selector::LanguageSelector,
+    common::ui_utils::is_dev_tools_site,
+    common::update_store::UpdateStore,
+    components::layout::language_selector::LanguageSelector,
     components::layout::theme_switch::ThemeSwitch,
+    components::layout::update_icons::{NAV_ICON, DownloadIcon, RefreshIcon},
 };
 use leptos::prelude::*;
 use leptos_router::hooks::use_location;
@@ -12,10 +15,16 @@ use crate::components::ui::button_link::{
 };
 use crate::components::ui::select_input::SelectVariant;
 
+/// The round shape of the icon links beside it; the button only answers, so it never navigates.
+const UPDATE_BUTTON_CLASSES: &str = "rounded-full cursor-pointer flex items-center justify-center
+    w-11 h-11 bg-nav-active text-nav-ink transition-all duration-150 hover:scale-105 active:scale-95
+    disabled:cursor-default disabled:opacity-60 disabled:hover:scale-100";
+
 #[component]
 pub fn Navbar() -> impl IntoView {
     let i18n = use_i18n();
     let location = use_location();
+    let update = use_context::<UpdateStore>();
     let dev_tools_site = RwSignal::new(false);
     let _ = Effect::new(move || {
         dev_tools_site.set(is_dev_tools_site());
@@ -62,6 +71,35 @@ pub fn Navbar() -> impl IntoView {
                         <path d="M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1"></path>
                     </svg>
                 </ButtonIconLink>
+                // The desktop shell is the only build with a signed artifact to install, so the
+                // button stays hidden in the browser.
+                <Show when=move || update.is_some_and(|store| store.is_supported())>
+                    {move || {
+                        let store = update.expect("Cant get update store context!");
+                        let busy = move || store.signal().get().phase.is_busy();
+
+                        view! {
+                            <button
+                                type="button"
+                                class=UPDATE_BUTTON_CLASSES
+                                disabled=busy
+                                title=move || if busy() {
+                                    t_string!(i18n, update_checking_label).to_string()
+                                } else {
+                                    t_string!(i18n, update_check_btn_label).to_string()
+                                }
+                                aria-label=move || t_string!(i18n, update_check_btn_label).to_string()
+                                on:click=move |_| store.check(true)
+                            >
+                                {move || if busy() {
+                                    view! { <RefreshIcon class=NAV_ICON spinning=true /> }.into_any()
+                                } else {
+                                    view! { <DownloadIcon class=NAV_ICON /> }.into_any()
+                                }}
+                            </button>
+                        }
+                    }}
+                </Show>
                 <LanguageSelector variant=SelectVariant::OnNav />
                 <ThemeSwitch />
             </div>

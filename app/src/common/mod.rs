@@ -8,3 +8,5 @@ pub mod json_processor;
 pub mod curl_parser;
 pub mod indexed_local_store;
 pub mod global_vars;
+pub mod tauri_ipc;
+pub mod update_store;

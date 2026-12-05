@@ -5,3 +5,5 @@ pub mod theme_switch;
 pub mod drag_splitter;
 pub mod tabs;
 pub mod property_editor;
+pub mod update_banner;
+pub mod update_icons;

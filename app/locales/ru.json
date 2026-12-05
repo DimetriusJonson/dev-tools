@@ -256,5 +256,24 @@
     "vars_name_duplicate": "Переменная с именем «{{ name }}» уже существует.",
     "vars_unresolved_template": "Шаблон {{ name }} здесь недопустим.",
     "vars_invalid_value": "Значение {{ field }} не может содержать «{{ value }}».",
-    "vars_preview_unavailable": "Предпросмотр через прокси недоступен, пока в запросе остались шаблоны."
+    "vars_preview_unavailable": "Предпросмотр через прокси недоступен, пока в запросе остались шаблоны.",
+
+    "common_error_msg": "Произошла ошибка",
+
+    "update_check_btn_label": "Проверить обновления",
+    "update_checking_label": "Проверка обновлений...",
+    "update_available_msg": "Доступно обновление {{ version }}",
+    "update_install_btn": "Установить обновление",
+    "update_dismiss_btn": "Не сейчас",
+    "update_downloading_msg": "Скачивание {{ version }}... {{ percent }}%",
+    "update_installing_msg": "Установка {{ version }}...",
+    "update_ready_msg": "{{ version }} установлена",
+    "update_restart_btn": "Перезапустить",
+    "update_later_btn": "Позже",
+    "update_ready_hint": "Перезапустите приложение, чтобы запустить установленную версию.",
+    "update_windows_hint": "Установщик запускается отдельно от приложения: он закрывает приложение и запускает его заново после установки.",
+    "update_up_to_date_msg": "Версия {{ version }} — последняя",
+    "update_not_found_msg": "Для этой платформы ещё нет релиза",
+    "update_unavailable_msg": "Автообновления недоступны в этой сборке",
+    "update_failed_msg": "Не удалось обновить: {{ message }}"
 }

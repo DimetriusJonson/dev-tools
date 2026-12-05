@@ -19,6 +19,8 @@ rustc-ice-*.*
 
 # Tauri
 src-tauri/gen/
+# Written by `AppManifest::commands` on every build, from the command list in `lib.rs`
+src-tauri/permissions/
 src-tauri/target/
 src-tauri/binaries/
 src-tauri/Cargo.lock

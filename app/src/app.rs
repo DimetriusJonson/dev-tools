@@ -10,6 +10,7 @@ use leptos_router::path;
 
 use crate::components::layout::message_banner::MessageBanner;
 use crate::components::layout::navbar::Navbar;
+use crate::components::layout::update_banner::UpdateBanner;
 use crate::components::ui::button_link::{ButtonLink, ButtonLinkColor};
 use crate::domain::compare::compare_page::ComparePage;
 use crate::domain::global_vars::page::GlobalVarsPage;
@@ -44,6 +45,10 @@ pub fn App() -> impl IntoView {
                 // Provides the toast context to every page, so it has to be an ancestor of
                 // `<main>` rather than a later sibling.
                 <MessageBanner />
+
+                // The banner owns the update store, so it has to come before `<Navbar />`: the
+                // button beside the theme switch reads that store from the context.
+                <UpdateBanner />
 
                 <Navbar />
                 <main class="flex min-h-0 flex-1 flex-col overflow-auto bg-app">

@@ -257,5 +257,24 @@
     "vars_name_duplicate": "A variable named “{{ name }}” already exists.",
     "vars_unresolved_template": "The template {{ name }} is not allowed here.",
     "vars_invalid_value": "The value of {{ field }} cannot contain “{{ value }}”.",
-    "vars_preview_unavailable": "The proxy preview is unavailable while the request has templates."
+    "vars_preview_unavailable": "The proxy preview is unavailable while the request has templates.",
+
+    "common_error_msg": "An error occurred",
+
+    "update_check_btn_label": "Check for updates",
+    "update_checking_label": "Checking for updates...",
+    "update_available_msg": "Update {{ version }} is available",
+    "update_install_btn": "Install update",
+    "update_dismiss_btn": "Not now",
+    "update_downloading_msg": "Downloading {{ version }}... {{ percent }}%",
+    "update_installing_msg": "Installing {{ version }}...",
+    "update_ready_msg": "{{ version }} is installed",
+    "update_restart_btn": "Restart",
+    "update_later_btn": "Later",
+    "update_ready_hint": "Restart the app to run the newly installed version.",
+    "update_windows_hint": "The installer runs outside the app: it closes the app and relaunches it when it finishes.",
+    "update_up_to_date_msg": "Version {{ version }} is the latest",
+    "update_not_found_msg": "No release for this platform yet",
+    "update_unavailable_msg": "Automatic updates are not available in this build",
+    "update_failed_msg": "Update failed: {{ message }}"
 }
