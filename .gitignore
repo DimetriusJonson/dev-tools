@@ -26,5 +26,6 @@ src-tauri/binaries/
 src-tauri/Cargo.lock
 
 node_modules
-#package-lock.json
+package-lock.json
 site
+
