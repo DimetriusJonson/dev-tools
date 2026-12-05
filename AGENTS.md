@@ -28,7 +28,7 @@ No SSR: `server/src/app_router/index_router.rs` returns a static loading shell a
 - Desktop release bundle: `just build`.
 - Frontend-only release: `cargo leptos build --frontend-only --release`.
 - Focused checks: `cargo check -p server`, `cargo check -p app --target wasm32-unknown-unknown`, `cargo check -p model`.
-- `cargo test -p model` covers the template scanner in `model/src/global_vars.rs`; the app has no test suite.
+- `cargo test -p model` covers the template scanner in `model/src/global_vars.rs`, the updater DTOs, and `model/tests/route_parity.rs` (app routes vs `leptos_paths`); the app has no test suite.
 - Rebuild editor bundle after editing `codemirror/index.js`: `cd codemirror && npm install && npm run build` (writes the committed `public/codemirror.min.js`).
 
 ## Server / environment
@@ -49,4 +49,8 @@ No SSR: `server/src/app_router/index_router.rs` returns a static loading shell a
 - Tailwind v4 input is `style/tailwind.css`; `cargo leptos` needs `LEPTOS_TAILWIND_VERSION` to fetch the pinned CLI.
 - Theme colours are CSS variables in `style/tailwind.css`: `:root` is the light palette, `html.dark`/`html[data-theme="dark"]` the dark one, mapped to utilities through `@theme inline`. Components ask for semantic names (`bg-surface`, `text-ink`, `border-line`, `bg-surface-alt`), never for a Tailwind colour plus a `dark:` twin; global element styling (body, form controls, placeholder, scrollbar, selection) lives in the `@layer base` block there too.
 - `cargo fmt --all` rewrites many untouched files (the repo is not fmt-clean) and stable rustfmt ignores the unstable options in `rustfmt.toml`. Format only files you changed.
-- Release is triggered by pushing a `v*` tag; CI builds Tauri bundles. App version is `[workspace.package] version` in root `Cargo.toml`; `just github-release <version>` tags and force-pushes.
+- Release is triggered by pushing a `v*` tag (or `workflow_dispatch`); `.github/workflows/release.yml` builds four draft releases, then a `publish` job assembles `latest.json` from the uploaded `.sig` assets and publishes. App version is `[workspace.package] version` in root `Cargo.toml` and must equal the tag; `just github-release <version>` tags and force-pushes.
+- Localized update notes come from `release-notes.json` (root): `{"<version>": {"en": "...", "ru": "..."}}`. Without an entry the banner shows the English release body to every locale.
+- macOS needs `--bundles app,dmg`: `targets: "all"` alone keeps only the dmg and deletes the `.app`, so no `*.app.tar.gz` updater artifact exists.
+- `.github/workflows/ci.yml` runs the checks, `cargo test -p model`, `actionlint`, and a scheduled verify of the live updater endpoint.
+- CI signs the updater artifacts with the repo secret `TAURI_SIGNING_PRIVATE_KEY`, the same unencrypted key `just build` reads from `~/.tauri/dev-tools.key`; there is no password secret.

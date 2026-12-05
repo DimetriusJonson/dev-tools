@@ -3,9 +3,20 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
+
+# A force-pushed tag rebuilds the same release; two runs of one tag must not upload at once.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # cargo-leptos otherwise fetches its own default Tailwind, so the shipped CSS would be built by
+  # a different compiler than every local build (`just build`, `cargo leptos watch`).
+  LEPTOS_TAILWIND_VERSION: v4.3.3
 
 jobs:
   build:
@@ -13,18 +24,42 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # `app` is the bundle the updater package (`*.app.tar.gz` + `.sig`) is made from. With
+          # `bundle.targets: "all"` the macOS bundler keeps only the dmg and deletes the app as an
+          # intermediate step, which leaves macOS with no updater artifact at all.
           - platform: 'macos-latest'
-            args: '--target aarch64-apple-darwin' # M1/M2/M3 Silicon Macs
+            args: '--target aarch64-apple-darwin --bundles app,dmg' # M1/M2/M3 Silicon Macs
           - platform: 'macos-latest'
-            args: '--target x86_64-apple-darwin'  # Intel Macs
+            args: '--target x86_64-apple-darwin --bundles app,dmg'  # Intel Macs
           - platform: 'ubuntu-latest'
             args: '--target x86_64-unknown-linux-gnu'
           - platform: 'windows-latest'
             args: ''
 
     runs-on: ${{ matrix.platform }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+
+      # A tag that disagrees with `[workspace.package] version` makes the app announce a version
+      # no release provides, and the updater then never offers an update.
+      - name: Check the tag against the app version
+        run: |
+          VERSION=$(python3 -c "import tomllib;print(tomllib.load(open('Cargo.toml','rb'))['workspace']['package']['version'])")
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            TAG="$GITHUB_REF_NAME"
+          else
+            TAG="v$VERSION"
+          fi
+          if [ "$TAG" != "v$VERSION" ]; then
+            echo "Tag '$TAG' does not match the app version 'v$VERSION'."
+            exit 1
+          fi
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Validate the localized release notes
+        run: python3 .github/scripts/check_release_notes.py --version "${{ env.VERSION }}"
 
       - name: Install Linux deps
         if: matrix.platform == 'ubuntu-latest'
@@ -39,7 +74,7 @@ jobs:
 
       - name: Install leptos Linux and Mac
         if: ${{ matrix.platform == 'macos-latest' || matrix.platform == 'ubuntu-latest' }}
-        run: sudo curl --proto '=https' --tlsv1.2 -LsSf https://github.com/leptos-rs/cargo-leptos/releases/download/v0.3.11/cargo-leptos-installer.sh | sh
+        run: curl --proto '=https' --tlsv1.2 -LsSf https://github.com/leptos-rs/cargo-leptos/releases/download/v0.3.11/cargo-leptos-installer.sh | sh
 
       - name: Install leptos Windows
         if: ${{ matrix.platform == 'windows-latest' }}
@@ -52,23 +87,81 @@ jobs:
             . -> target
             src-tauri -> target
 
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-level: 'lts/*'
-          cache: 'npm' 
-
-      - name: Install frontend dependencies
-        run: npm install 
-
+      # No `npm install` here: cargo-leptos drives its own Tailwind binary and
+      # `public/codemirror.min.js` is committed, so tauri-action only needs its global CLI.
       - uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # The key has no passphrase, like `just build` reading `~/.tauri/dev-tools.key`; add
+          # TAURI_SIGNING_PRIVATE_KEY_PASSWORD if the key ever gets one.
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         with:
-          tagName: v__VERSION__ # the action automatically replaces \_\_VERSION\_\_ with the app version.
-          releaseName: 'v__VERSION__'
+          tagName: ${{ env.TAG }}
+          releaseName: ${{ env.TAG }}
           releaseBody: 'See the assets to download this version and install.'
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}
+          # Every job would read and rewrite the same `latest.json`, so concurrent builds lose each
+          # other's platforms. The `publish` job writes the manifest once, after all builds.
+          uploadUpdaterJson: false
+
+  publish:
+    name: Publish release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve the release tag
+        id: tag
+        run: |
+          VERSION=$(python3 -c "import tomllib;print(tomllib.load(open('Cargo.toml','rb'))['workspace']['package']['version'])")
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            TAG="$GITHUB_REF_NAME"
+          else
+            TAG="v$VERSION"
+          fi
+          if ! gh release view "$TAG" --json isDraft > /dev/null; then
+            echo "No release for '$TAG': every build job failed, so there is nothing to publish."
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Build the updater manifest
+        run: |
+          TAG=${{ steps.tag.outputs.tag }}
+          mkdir -p /tmp/updater
+          gh release download "$TAG" --pattern '*.sig' --dir /tmp/updater/sigs
+          gh api "repos/${{ github.repository }}/releases/tags/$TAG" \
+            --jq '[.assets[] | select(.name | endswith(".sig") | not) | {name, url: .browser_download_url}]' \
+            > /tmp/updater/assets.json
+          gh release view "$TAG" --json body --jq '.body // ""' > /tmp/updater/notes.txt
+          CREATED=$(gh release view "$TAG" --json createdAt --jq '.createdAt')
+          python3 .github/scripts/updater_manifest.py \
+            --assets /tmp/updater/assets.json \
+            --sigs /tmp/updater/sigs \
+            --notes-file /tmp/updater/notes.txt \
+            --notes-i18n release-notes.json \
+            --version "${{ steps.tag.outputs.version }}" \
+            --pub-date "$CREATED" \
+            --out latest.json
+
+      - name: Upload the manifest and publish
+        run: |
+          TAG=${{ steps.tag.outputs.tag }}
+          gh release upload "$TAG" latest.json --clobber
+          gh release edit "$TAG" --draft=false
+
+      # The endpoint is `releases/latest/download/latest.json`: a draft, a stale version or a
+      # missing platform means the app can never update itself on that OS.
+      - name: Verify the published release
+        run: |
+          python3 .github/scripts/verify_release.py \
+            --repo "${{ github.repository }}" \
+            --tag "${{ steps.tag.outputs.tag }}" \
+            --expected darwin-aarch64,darwin-x86_64,linux-x86_64,windows-x86_64

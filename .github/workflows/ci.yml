@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  # The updater endpoint stays broken silently between releases: a draft, a missing platform or a
+  # stale manifest only show up as "no update available" inside the app.
+  schedule:
+    - cron: '17 5 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            src-tauri -> target
+
+      - name: Check every target of the release build
+        run: |
+          cargo check -p model
+          cargo check -p server
+          cargo check -p app --target wasm32-unknown-unknown
+
+      - name: Run the tests
+        run: cargo test -p model
+
+      - name: Validate the localized release notes
+        run: |
+          VERSION=$(python3 -c "import tomllib;print(tomllib.load(open('Cargo.toml','rb'))['workspace']['package']['version'])")
+          python3 .github/scripts/check_release_notes.py --version "$VERSION"
+
+      - name: Lint the workflows
+        run: |
+          bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash) "$RUNNER_TEMP" >/dev/null
+          "$RUNNER_TEMP/actionlint" -color
+
+  updater-endpoint:
+    name: Updater endpoint
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # Only the release that matches the current app version must announce every platform: older
+      # ones were built before the macOS bundles existed and must not redden the run.
+      - name: Check the announced release
+        run: |
+          VERSION=$(python3 -c "import tomllib;print(tomllib.load(open('Cargo.toml','rb'))['workspace']['package']['version'])")
+          TAG=$(gh release view --json tagName --jq .tagName)
+          if python3 .github/scripts/verify_release.py \
+            --repo "${{ github.repository }}" \
+            --tag "$TAG" \
+            --expected darwin-aarch64,darwin-x86_64,linux-x86_64,windows-x86_64; then
+            exit 0
+          fi
+          if [ "$TAG" = "v$VERSION" ]; then
+            echo "The release the app is comparing itself against is broken."
+            exit 1
+          fi
+          echo "::warning::$TAG announces fewer platforms than the app supports; it predates the current release and is only reported, not failed."
