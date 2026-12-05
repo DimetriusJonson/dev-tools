@@ -50,7 +50,7 @@ pub async fn start_axum_server(
         _ => None,
     };
     
-    let (_, dump_port) =
+    let (dump_handle, dump_port) =
         start_dump_receiver().await.map_err(|err| anyhow!("Cant start dump receiver: {}", err))?;
 
     let app = build_app_router(
@@ -67,7 +67,50 @@ pub async fn start_axum_server(
     info!("listening on http://{}", addr);
     let listener = tokio::net::TcpListener::bind(addr).await?;
 
-    axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
-        .await
-        .map_err(|err| anyhow!(err))
+    // Stop accepting connections on Ctrl+C / SIGTERM, let the in-flight requests finish
+    // and only then drop the listeners so the ports are released before the process exits.
+    let serve_result = axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await;
+
+    dump_handle.abort();
+    let _ = dump_handle.await;
+    info!("server stopped, ports released");
+
+    serve_result.map_err(|err| anyhow!(err))
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        if let Err(err) = tokio::signal::ctrl_c().await {
+            error!("Failed to listen for Ctrl+C: {}", err);
+            std::future::pending::<()>().await;
+        }
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                signal.recv().await;
+            }
+            Err(err) => {
+                error!("Failed to listen for SIGTERM: {}", err);
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        _ = ctrl_c => {},
+        _ = terminate => {},
+    }
+
+    info!("shutdown signal received, stopping the server...");
 }
