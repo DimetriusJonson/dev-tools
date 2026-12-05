@@ -278,12 +278,6 @@ pub fn GlobalVarsPage() -> impl IntoView {
                 </div>
             </section>
 
-            <Show when=move || loaded.get() && rows.get().is_empty()>
-                <p class="rounded-2xl border border-line bg-surface px-4 py-3 text-[13px] text-ink-muted">
-                    {move || t_string!(i18n, vars_empty).to_string()}
-                </p>
-            </Show>
-
             <div class="overflow-x-auto rounded-2xl border border-line bg-surface shadow-panel">
                 <table class="w-full min-w-[560px] table-fixed text-[13px]">
                     <thead class="text-left">
@@ -295,6 +289,13 @@ pub fn GlobalVarsPage() -> impl IntoView {
                         </tr>
                     </thead>
                     <tbody>
+                        <Show when=move || loaded.get() && rows.get().is_empty()>
+                            <tr>
+                                <td colspan="4" class="px-3 py-3 text-center text-[13px] text-ink-muted">
+                                    {move || t_string!(i18n, vars_empty).to_string()}
+                                </td>
+                            </tr>
+                        </Show>
                         // The rows wait for the capabilities: until they arrive a secure
                         // value would look like an empty plain one and could be overwritten.
                         <Show when=move || loaded.get()>
@@ -663,8 +664,8 @@ fn VarTableRow(row: VarRow, ui: VarsUi) -> impl IntoView {
                 <Show
                     when=move || !row_memo.get().confirming_delete
                     fallback=move || view! {
-                        <div class="flex flex-wrap items-center gap-1.5">
-                            <span class="text-[12px] font-semibold text-danger">
+                        <div class="flex items-center gap-1.5">
+                            <span class="min-w-0 truncate text-[12px] font-semibold text-danger">
                                 {move || t_string!(i18n, vars_delete_confirm).to_string()}
                             </span>
                             <IconButton
