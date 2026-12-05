@@ -136,8 +136,10 @@ jobs:
           TAG=${{ steps.tag.outputs.tag }}
           mkdir -p /tmp/updater
           gh release download "$TAG" --pattern '*.sig' --dir /tmp/updater/sigs
-          gh api "repos/${{ github.repository }}/releases/tags/$TAG" \
-            --jq '[.assets[] | select(.name | endswith(".sig") | not) | {name, url: .browser_download_url}]' \
+          # Not `releases/tags/$TAG`: that endpoint hides drafts, and the release is a draft until
+          # the next step. `apiUrl` is the asset's stable id, the same form tauri-action writes.
+          gh release view "$TAG" --json assets \
+            --jq '[.assets[] | select(.name != "latest.json") | select(.name | endswith(".sig") | not) | {name, url: .apiUrl}]' \
             > /tmp/updater/assets.json
           gh release view "$TAG" --json body --jq '.body // ""' > /tmp/updater/notes.txt
           CREATED=$(gh release view "$TAG" --json createdAt --jq '.createdAt')
