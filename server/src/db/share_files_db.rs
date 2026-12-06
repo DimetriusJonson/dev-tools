@@ -54,21 +54,25 @@ pub async fn get_share_file_thumbnail_from_db(
     external_id: &str,
     pool: &DbPool,
 ) -> Result<Option<Vec<u8>>, sqlx::Error> {
-    sqlx::query_scalar("SELECT image_thumbnail FROM share_files WHERE external_id=$1")
-        .bind(external_id)
-        .fetch_one(pool)
-        .await
+    sqlx::query_scalar(
+        "SELECT image_thumbnail FROM share_files WHERE external_id=$1 AND (expires_at IS NULL OR expires_at > now())",
+    )
+    .bind(external_id)
+    .fetch_optional(pool)
+    .await
 }
 
 pub async fn get_share_file_from_db(
     external_id: &str,
     pool: &DbPool,
-) -> Result<ShareFile, sqlx::Error> {
+) -> Result<Option<ShareFile>, sqlx::Error> {
+    // Expired rows are treated as missing so a link never outlives its retention,
+    // and a missing id must not surface as a 500 from `fetch_one`'s RowNotFound.
     sqlx::query_as::<_, ShareFile>(
-        "SELECT file_name, mime_type, file_data FROM share_files WHERE external_id=$1",
+        "SELECT file_name, mime_type, file_data FROM share_files WHERE external_id=$1 AND (expires_at IS NULL OR expires_at > now())",
     )
     .bind(external_id)
-    .fetch_one(pool)
+    .fetch_optional(pool)
     .await
 }
 
@@ -77,7 +81,7 @@ pub async fn get_share_file_info_from_db(
     pool: &DbPool,
 ) -> Result<Option<ShareFileInfo>, sqlx::Error> {
     sqlx::query_as::<_, ShareFileInfo>(
-        "SELECT file_name, mime_type, length(file_data) as file_size FROM share_files WHERE external_id=$1",
+        "SELECT file_name, mime_type, length(file_data) as file_size FROM share_files WHERE external_id=$1 AND (expires_at IS NULL OR expires_at > now())",
     )
     .bind(external_id)
     .fetch_optional(pool)

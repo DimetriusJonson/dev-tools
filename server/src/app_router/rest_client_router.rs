@@ -205,8 +205,8 @@ pub async fn rest_client_attachment_download_handler(
 ) -> Result<Response<Body>, AppError> {
     let (request, _secrets) = expand_variables(&app_state, &request).await?;
 
-    build_request(&request, None)?.send().await?;
-
+    // One send only: the request must not hit the target twice, or a non-idempotent
+    // download endpoint runs its side effects twice.
     let response = build_request(&request, None)?.send().await?;
 
     if let Some(content_length) = response.content_length()

@@ -6,9 +6,11 @@ use axum::{
 };
 use http::{HeaderValue, StatusCode};
 use model::share_file::{
-    share_file_info_dto::ShareFileInfoDto,
-    share_file_retention::{DEFAULT_RETENTION, normalize_retention, retention_days},
-    share_file_server::ShareFileServerDto,
+    share_file_info_dto::ShareFileInfoDto, share_file_server::ShareFileServerDto,
+};
+#[cfg(feature = "db")]
+use model::share_file::share_file_retention::{
+    DEFAULT_RETENTION, normalize_retention, retention_days,
 };
 use nanoid::nanoid;
 
@@ -20,6 +22,8 @@ use crate::common::{
     image_utils::{convert_image_data_to_jpg, create_image_thumbnail},
     net_utils::get_local_addrs,
 };
+#[cfg(feature = "db")]
+use crate::common::dev_utils::build_content_disposition;
 
 pub const DEFAULT_CONTENT_TYPE: &str = "application/octet-stream";
 pub const MIME_IMAGE_JPG: &str = "image/jpeg";
@@ -149,7 +153,9 @@ pub async fn share_file_download(
         }
     } else {
         let share_file =
-            crate::db::share_files_db::get_share_file_from_db(external_id, &pool).await?;
+            crate::db::share_files_db::get_share_file_from_db(external_id, &pool)
+                .await?
+                .ok_or(AppError::NotFound("Not found file".to_owned()))?;
 
         let mut mime_type = share_file.mime_type;
         if mime_type.is_empty() {
@@ -166,7 +172,7 @@ pub async fn share_file_download(
         headers.insert(http::header::CONTENT_TYPE, mime_type.parse()?);
         headers.insert(
             http::header::CONTENT_DISPOSITION,
-            format!("attachment; filename=\"{}\"", share_file.file_name).parse()?,
+            build_content_disposition(&share_file.file_name)?,
         );
 
         if remove {
@@ -256,7 +262,12 @@ pub async fn share_file_info_ex_handler(
     let srv_name = if local { "share_local_file_info" } else { "share_file_info" };
 
     let response =
-        reqwest::get(&format!("http://127.0.0.1:{}/{}?id={}", site_addr.port(), srv_name, id))
+        reqwest::get(&format!(
+            "http://127.0.0.1:{}/{}?id={}",
+            site_addr.port(),
+            srv_name,
+            urlencoding::encode(id)
+        ))
             .await?;
 
     if response.status().is_success() {

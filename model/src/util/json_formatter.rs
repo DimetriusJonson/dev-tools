@@ -94,3 +94,51 @@ impl JsonFormatter {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn format(input: &str, ident: usize) -> String {
+        let mut formatter = JsonFormatter::new(ident);
+        String::from_utf8(formatter.format_bytes(Bytes::from(input.to_owned())).to_vec()).unwrap()
+    }
+
+    #[test]
+    fn formats_object_and_nested_array() {
+        assert_eq!(
+            format(r#"{"a":1,"b":[1,2]}"#, 2),
+            "{\n  \"a\": 1,\n  \"b\": [\n    1,\n    2\n  ]\n}\n"
+        );
+    }
+
+    #[test]
+    fn empty_containers_stay_on_one_line() {
+        assert_eq!(format("{}", 2), "{}\n");
+        assert_eq!(format("[]", 2), "[]\n");
+        assert_eq!(format("{\"a\":[]}", 2), "{\n  \"a\": []\n}\n");
+    }
+
+    #[test]
+    fn collapses_existing_whitespace() {
+        assert_eq!(format("[ 1 , \n 2 ]", 2), "[\n  1,\n  2\n]\n");
+        assert_eq!(format("  { \"k\" : \"v\" }  ", 4), "{\n    \"k\": \"v\"\n}\n");
+    }
+
+    #[test]
+    fn keeps_escaped_quotes_inside_strings() {
+        assert_eq!(
+            format(r#"{"s":"he said \"hi\""}"#, 2),
+            "{\n  \"s\": \"he said \\\"hi\\\"\"\n}\n"
+        );
+        // Structural characters inside strings must not change the formatting state.
+        assert_eq!(format(r#"[{"k":"}"}]"#, 2), "[\n  {\n    \"k\": \"}\"\n  }\n]\n");
+    }
+
+    #[test]
+    fn scalars_at_root() {
+        assert_eq!(format("42", 2), "42\n");
+        assert_eq!(format("\"plain\"", 2), "\"plain\"\n");
+        assert_eq!(format("true", 2), "true\n");
+    }
+}

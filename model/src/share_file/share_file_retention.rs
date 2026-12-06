@@ -26,3 +26,44 @@ pub fn retention_days(retention: &str) -> Option<i32> {
         _ => None,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalizes_case_and_whitespace() {
+        assert_eq!(normalize_retention("  7D "), "7d");
+        assert_eq!(normalize_retention("Always"), "always");
+        assert_eq!(normalize_retention("\t1d\n"), "1d");
+    }
+
+    #[test]
+    fn unknown_values_fall_back_to_default() {
+        assert_eq!(DEFAULT_RETENTION, "3d");
+        assert_eq!(normalize_retention(""), DEFAULT_RETENTION);
+        assert_eq!(normalize_retention("9d"), DEFAULT_RETENTION);
+        assert_eq!(normalize_retention("forever"), DEFAULT_RETENTION);
+    }
+
+    #[test]
+    fn every_option_survives_normalization() {
+        for option in RETENTION_OPTIONS {
+            assert_eq!(normalize_retention(option), option);
+        }
+    }
+
+    #[test]
+    fn maps_day_options_to_whole_days() {
+        assert_eq!(retention_days("1d"), Some(1));
+        assert_eq!(retention_days("3d"), Some(3));
+        assert_eq!(retention_days("7d"), Some(7));
+    }
+
+    #[test]
+    fn always_and_none_have_no_deadline() {
+        assert_eq!(retention_days("always"), None);
+        assert_eq!(retention_days("none"), None);
+        assert_eq!(retention_days("garbage"), None);
+    }
+}

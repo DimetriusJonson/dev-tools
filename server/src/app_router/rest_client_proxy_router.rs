@@ -121,14 +121,13 @@ async fn build_request(
         Url::parse(rc_base_url)?
     };
 
+    let base_origin = base_origin(&base_url);
+
     let url = match &url_param {
         Some(url_param) => url_param.to_owned(),
         None => format!(
-            "{}://{}/{}{}",
-            base_url.scheme(),
-            base_url.host_str().unwrap_or_default(),
-            path,
-            req.uri().query().map(|query| format!("?{}", query)).unwrap_or_default()
+            "{base_origin}/{path}{}",
+            req.uri().query().map(|query| format!("?{query}")).unwrap_or_default()
         ),
     };
 
@@ -159,12 +158,10 @@ async fn build_request(
         reqwest_headers.append(
             header::REFERER,
             format!(
-                "{}://{}{}{}",
-                base_url.scheme(),
-                base_url.host_str().unwrap_or_default(),
+                "{base_origin}{}{}",
                 referer.path(),
                 normalize_query(referer.query())
-                    .map(|q| if !q.is_empty() { format!("?{}", q) } else { q })
+                    .map(|q| if !q.is_empty() { format!("?{q}") } else { q })
                     .unwrap_or_default()
             )
             .parse()?,
@@ -204,6 +201,27 @@ async fn build_request(
                 }
             }
         }))
+}
+
+/// `scheme://host[:port]`; the explicit port is kept unless it is the scheme default,
+/// which the previous `scheme://host_str()` assembly dropped entirely.
+fn base_origin(base_url: &Url) -> String {
+    let default_port = match base_url.scheme() {
+        "http" => Some(80),
+        "https" => Some(443),
+        _ => None,
+    };
+    let port_suffix = match base_url.port() {
+        Some(port) if Some(port) != default_port => format!(":{port}"),
+        _ => String::new(),
+    };
+
+    format!(
+        "{}://{}{}",
+        base_url.scheme(),
+        base_url.host_str().unwrap_or_default(),
+        port_suffix
+    )
 }
 
 fn clean_request_headers(headers: &mut HeaderMap) -> Result<(), AppError> {
@@ -332,4 +350,31 @@ fn normalize_query(query: Option<&str>) -> Option<String> {
             .collect::<Vec<&str>>()
             .join("&")
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn base_origin_keeps_non_default_port() {
+        assert_eq!(
+            base_origin(&Url::parse("http://example.com:8080").unwrap()),
+            "http://example.com:8080"
+        );
+        assert_eq!(base_origin(&Url::parse("https://example.com").unwrap()), "https://example.com");
+        assert_eq!(
+            base_origin(&Url::parse("https://example.com:443").unwrap()),
+            "https://example.com"
+        );
+        assert_eq!(base_origin(&Url::parse("http://127.0.0.1:3005").unwrap()), "http://127.0.0.1:3005");
+    }
+
+    #[test]
+    fn normalize_query_drops_proxy_params() {
+        let normalized =
+            normalize_query(Some(&format!("a=1&{RC_SRC_URL_PARAM_NAME}=http://x&b=2"))).unwrap();
+        assert_eq!(normalized, "a=1&b=2");
+        assert_eq!(normalize_query(None), None);
+    }
 }

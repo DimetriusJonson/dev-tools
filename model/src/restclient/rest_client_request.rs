@@ -38,3 +38,56 @@ impl RestClientRequest {
         Self { body: STANDARD.encode(bytes), body_base64: true, ..self }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request() -> RestClientRequest {
+        RestClientRequest {
+            method: "POST".to_owned(),
+            url: "http://example.com".to_owned(),
+            headers: vec![],
+            body: String::new(),
+            body_base64: false,
+            vars: HashMap::new(),
+        }
+    }
+
+    #[test]
+    fn plain_body_passes_through() {
+        let request = RestClientRequest { body: "hello".to_owned(), ..request() };
+        assert_eq!(request.body_bytes().unwrap(), b"hello");
+        assert!(!request.body_base64());
+    }
+
+    #[test]
+    fn binary_body_roundtrips() {
+        let original: Vec<u8> = (0..=255u8).collect();
+        let request = request().with_binary_body(&original);
+        assert!(request.body_base64());
+        // Stored encoded, so the JSON boundary stays text-safe.
+        assert!(!request.body().as_bytes().contains(&b'\0'));
+        assert_eq!(request.body_bytes().unwrap(), original);
+    }
+
+    #[test]
+    fn invalid_base64_is_an_error() {
+        let request = RestClientRequest {
+            body: "not base64 !!!".to_owned(),
+            body_base64: true,
+            ..request()
+        };
+        assert!(request.body_bytes().is_err());
+    }
+
+    #[test]
+    fn serde_defaults_cover_optional_fields() {
+        // Older clients send no `body_base64`/`vars`; deserialization must not fail.
+        let json = r#"{"method":"GET","url":"http://x","headers":[],"body":""}"#;
+        let request: RestClientRequest = serde_json::from_str(json).unwrap();
+        assert!(!request.body_base64());
+        assert!(request.vars().is_empty());
+        assert_eq!(request.body_bytes().unwrap(), Vec::<u8>::new());
+    }
+}
