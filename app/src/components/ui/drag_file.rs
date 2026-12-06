@@ -6,6 +6,8 @@ use web_sys::{ClipboardEvent, DragEvent, File, HtmlDivElement, Url};
 pub fn DragFile(
     #[prop(into)] on_drop_file: Callback<File>,
     #[prop(into)] on_paste_file: Callback<File>,
+    /// Runs when the zone itself is clicked, so the page can open its own file picker.
+    #[prop(optional)] on_click: Option<Callback<()>>,
 ) -> impl IntoView {
     let i18n = use_i18n();
     let (img_url, set_img_url) = signal("".to_owned());
@@ -17,6 +19,12 @@ pub fn DragFile(
                 transition-all duration-150 ease-in-out
                 hover:border-primary hover:bg-dropzone
                 active:scale-[0.99] hover:scale-[1.01]"
+
+                on:click=move |_| {
+                    if let Some(on_click) = &on_click {
+                        on_click.run(());
+                    }
+                }
 
                 on:dragenter=active_drop_zone_handler
                 on:dragover=active_drop_zone_handler

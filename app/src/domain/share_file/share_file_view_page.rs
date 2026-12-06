@@ -1,12 +1,11 @@
-use std::time::Duration;
-
 use gloo_net::http::Request;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::hooks::use_query_map;
 use model::share_file::share_file_info_dto::ShareFileInfoDto;
 
-use crate::components::layout::message_banner::{Messages, show_error};
+use crate::common::ui_utils::save_file_to_disk;
+use crate::components::layout::message_banner::{Messages, show_error, show_info};
 use crate::components::ui::button::{Button, ButtonWidth};
 use crate::components::ui::button_link::{ButtonLink, ButtonLinkColor, ButtonLinkWidth};
 use crate::components::ui::code_mirror_editor::CodeMirrorEditor;
@@ -63,19 +62,33 @@ pub fn ShareFileViewPage() -> impl IntoView {
     let (text, set_text) = signal("".to_owned());
     let (code_lang, set_code_lang) = signal("text".to_owned());
     let (text_loading, set_text_loading) = signal(false);
+    // Set only after the file is both saved on the user's disk and gone from the server,
+    // so the fallback shows the confirmation instead of the loading spinner.
+    let (removed, set_removed) = signal(false);
 
     view! {
         <div class="flex min-h-0 w-full flex-1 flex-col gap-3 px-4 py-4 text-[15px]">
             <Show
                 when=move || share_info_resource.get().is_some()
                 fallback=move || view! {
-                    <div class="flex flex-1 flex-col items-center justify-center gap-3 text-ink-muted">
-                        <svg class="animate-spin [animation-duration:500ms] h-6 w-6" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                        </svg>
-                        <span class="text-sm font-semibold">{t_string!(i18n, loading_progress)}</span>
-                    </div>
+                    <Show
+                        when=move || removed.get()
+                        fallback=move || view! {
+                            <div class="flex flex-1 flex-col items-center justify-center gap-3 text-ink-muted">
+                                <svg class="animate-spin [animation-duration:500ms] h-6 w-6" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                                </svg>
+                                <span class="text-sm font-semibold">{t_string!(i18n, loading_progress)}</span>
+                            </div>
+                        }
+                    >
+                        <div class="flex flex-1 flex-col items-center justify-center gap-3 text-ink-muted">
+                            <span class="text-sm font-semibold">
+                                {t_string!(i18n, share_file_view_downloaded_and_removed)}
+                            </span>
+                        </div>
+                    </Show>
                 }
             >
                 {move || share_info_resource.get().map(|info| {
@@ -90,6 +103,7 @@ pub fn ShareFileViewPage() -> impl IntoView {
 
                     let panel_name = file_name.clone();
                     let alt_name = file_name.clone();
+                    let removed_file_name = download_file_name.clone();
                     let size_text = size::Size::from_bytes(info.file_size() as u64).to_string();
 
                     if info.file_size() < 100 * 1024 && let Some(lang) = get_mime_code_lang(info.mime_type()) {
@@ -146,19 +160,47 @@ pub fn ShareFileViewPage() -> impl IntoView {
                                 title=move || "".to_owned()
                                 label=move || t_string!(i18n, share_file_view_download_and_remove_file).to_owned()
                                 button_width=ButtonWidth::Auto
-                                loading=move || false
+                                loading=move || removed.get()
                                 on_click=move |_| {
-                                    if let Err(err) = window().location().set_href(&dowload_and_remove_url) {
-                                        show_error(err.as_string().unwrap_or("Failed set href".to_owned()), messages);
+                                    // Fetch the attachment as bytes ourselves: a plain navigation
+                                    // would download it, but the page could not confirm the removal
+                                    // or swap its content. Only on success clear the resource and
+                                    // show the confirmation.
+                                    if removed.get_untracked() {
+                                        return;
                                     }
-                                    set_timeout(
-                                        move || {
-                                            share_info_resource.set(None);
-                                        },
-                                        Duration::from_secs(1),
-                                    );
+
+                                    let url = dowload_and_remove_url.to_owned();
+                                    let name = removed_file_name.to_owned();
+                                    let mime = info.mime_type().to_owned();
+                                    spawn_local(async move {
+                                        match Request::get(&url).send().await {
+                                            Ok(response) => {
+                                                match response.binary().await {
+                                                    Ok(bytes) => {
+                                                        if let Err(err) = save_file_to_disk(
+                                                            bytes,
+                                                            &name,
+                                                            &mime,
+                                                        ) {
+                                                            show_error(err, messages);
+                                                            return;
+                                                        }
+                                                        share_info_resource.set(None);
+                                                        set_removed.set(true);
+                                                        show_info(
+                                                            t_string!(i18n, share_file_view_downloaded_and_removed).to_owned(),
+                                                            messages,
+                                                        );
+                                                    }
+                                                    Err(err) => show_error(err.to_string(), messages),
+                                                }
+                                            }
+                                            Err(err) => show_error(err.to_string(), messages),
+                                        }
+                                    });
                                 }
-                                disabled=move || false
+                                disabled=move || removed.get()
                             />
 
                         </div>

@@ -35,7 +35,7 @@ No SSR: `server/src/app_router/index_router.rs` returns a static loading shell a
 
 - `server` loads `.env` then `.env.{APP_ENV}` (default `dev`); both are gitignored. `.env.{APP_ENV}` overrides.
 - `DATABASE_URL` is optional at startup, but with the default `db` feature the share-file handlers call `.expect("No db pool")` and panic without it.
-- Apply `server/migrations/01_share_files_create.sql` manually; migrations are not run by the server.
+- Migrations run automatically at startup via `sqlx::migrate!("./migrations")` in `server/src/db/mod.rs`; they are embedded at compile time, so a new `.sql` file needs a rebuild. They must be idempotent (`IF NOT EXISTS`), because databases where `01_share_files_create.sql` was applied manually have no `_sqlx_migrations` row and will run every file again.
 - Without a DB, build `server` with `--no-default-features` (as `src-tauri` does); share-file routes then proxy to `DEVTOOLS_REMOTE_SERVER_URL` (default `https://dev-tools-rust.vercel.app`).
 - Other env: `RUST_LOG`, `RC_MAX_CONTENT_LENGTH`, `REST_CLIENT_PROXY_ALLOW_IPS` (comma-separated IPs; `--rc-preview-proxy-local` adds `127.0.0.1`).
 - CLI: `--addr`, `--database-url`, `--remote-server-url`, `--rc-preview-proxy-local`. Desktop CLI: `--port` (default `3005`), `--remote-server-url`, `--no-start-server`.

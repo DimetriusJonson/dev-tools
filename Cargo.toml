@@ -57,7 +57,7 @@ uuid = { version = "1.28", features = ["v4", "fast-rng", "js"] }
 dotenvy = { version = "0.15" }
 tokio-util = "0.7"
 json-escape = "0.3"
-sqlx = { version = "0.9", features = ["runtime-tokio", "postgres", "time", "macros", "tls-rustls"] }
+sqlx = { version = "0.9", features = ["runtime-tokio", "postgres", "time", "macros", "migrate", "tls-rustls"] }
 http = "1"
 nanoid = "0.5"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "bmp", "gif", "webp"] }

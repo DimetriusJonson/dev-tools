@@ -16,7 +16,7 @@ cfg_if::cfg_if! {
                 .await
                 .expect("could not connect to database_url");
 
-            //sqlx::migrate!("./migrations").run(&pool).await.expect("migrations failed");
+            sqlx::migrate!("./migrations").run(&pool).await.expect("migrations failed");
 
             pool
         }

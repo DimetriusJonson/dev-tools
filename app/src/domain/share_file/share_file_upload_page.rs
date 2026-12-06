@@ -6,10 +6,14 @@ use leptos::html::Div;
 use leptos::task::spawn_local;
 use leptos::{html, prelude::*};
 use leptos_router::hooks::use_query_map;
-use model::share_file::share_file_server::ShareFileServerDto;
+use model::share_file::{
+    share_file_retention::{DEFAULT_RETENTION, normalize_retention},
+    share_file_server::ShareFileServerDto,
+};
 use web_sys::{File, HtmlInputElement};
 
-use crate::common::ui_utils::copy_to_clipboard;
+use crate::common::local_store::{get_local_store_value, set_local_store_value};
+use crate::common::ui_utils::{copy_to_clipboard, is_dev_tools_site};
 use crate::components::layout::message_banner::{Messages, show_error, show_info};
 use crate::components::layout::tabs::{TabItem, Tabs};
 use crate::components::ui::button::{Button, ButtonWidth};
@@ -22,6 +26,9 @@ use crate::domain::share_file::ShareStorage;
 use crate::i18n::*;
 
 const MAX_FILE_SIZE: usize = 5 * 1024 * 1024;
+
+/// The LocalStorage key of the chosen retention, so the next visit starts with it.
+const RETENTION_STORE_KEY: &str = "share_file_retention";
 
 enum UploadResult {
     Success,
@@ -51,6 +58,13 @@ pub fn ShareFileUploadPage() -> impl IntoView {
     let selected_file: RwSignal<Option<File>> = RwSignal::new(None);
     let (custom_server, set_custom_server) = signal("".to_owned());
     let (qr_code_svg, set_qr_code_svg) = signal("".to_owned());
+    // The retention picked on the last visit, normalized so a stale or hand-edited
+    // LocalStorage value can never ask the server for an unknown lifetime.
+    let retention = RwSignal::new(normalize_retention(&get_local_store_value(
+        RETENTION_STORE_KEY,
+        DEFAULT_RETENTION.to_owned(),
+    ))
+    .to_owned());
 
     let upload_success_memo =
         Memo::new(move |_| t_string!(i18n, share_file_upload_success).to_owned());
@@ -106,6 +120,7 @@ pub fn ShareFileUploadPage() -> impl IntoView {
                 set_in_progress,
                 set_shared_url,
                 custom_server.get(),
+                retention.get_untracked(),
                 move |upload_result| match upload_result {
                     UploadResult::Success => {
                         selected_file.set(None);
@@ -142,6 +157,7 @@ pub fn ShareFileUploadPage() -> impl IntoView {
             set_in_progress,
             set_shared_url,
             custom_server.get(),
+            retention.get_untracked(),
             move |upload_result| match upload_result {
                 UploadResult::Success => {
                     show_info(upload_success_memo.get_untracked(), messages);
@@ -187,23 +203,56 @@ pub fn ShareFileUploadPage() -> impl IntoView {
     view! {
         <div class="flex min-h-0 w-full flex-1 flex-col px-4 py-5 text-[15px]">
             <div class="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-4">
-                <Tabs
-                    class_name="shrink-0".to_owned()
-                    items=move || {
-                        vec![
-                            TabItem::new_simple(
-                                &t_string!(i18n, share_file_tab_file).to_owned(),
-                                file_tab_ref,
-                            ),
-                            TabItem::new_simple(
-                                &t_string!(i18n, share_file_tab_content).to_owned(),
-                                content_tab_ref,
-                            ),
-                        ]
-                    }
-                    tab_selected=tab_selected
-                    set_tab_selected=set_tab_selected
-                />
+                <div class="flex shrink-0 items-center justify-between gap-3">
+                    <Tabs
+                        class_name="min-w-0".to_owned()
+                        items=move || {
+                            vec![
+                                TabItem::new_simple(
+                                    &t_string!(i18n, share_file_tab_file).to_owned(),
+                                    file_tab_ref,
+                                ),
+                                TabItem::new_simple(
+                                    &t_string!(i18n, share_file_tab_content).to_owned(),
+                                    content_tab_ref,
+                                ),
+                            ]
+                        }
+                        tab_selected=tab_selected
+                        set_tab_selected=set_tab_selected
+                    />
+
+                    <div class="w-44 shrink-0"
+                        class:hidden=move || !shared_url.get().is_empty()>
+                        <SelectInput
+                            name={"retention".to_owned()}
+                            class_name="w-full".to_owned()
+                            text_size=SelectTextSize::Base
+                            value=retention.read_only()
+                            set_value=retention.write_only()
+                            label=move || t_string!(i18n, share_file_retention_label).to_owned()
+                            not_selected_text=move || "".to_owned()
+                            options=move || {
+                                let mut options = vec![
+                                    (Some("1d".to_owned()), t_string!(i18n, share_file_retention_1d).to_owned()),
+                                    (Some("3d".to_owned()), t_string!(i18n, share_file_retention_3d).to_owned()),
+                                    (Some("7d".to_owned()), t_string!(i18n, share_file_retention_7d).to_owned()),
+                                ];
+                                // "Don't store" and "Always" only make sense on a self-hosted
+                                // instance; the public dev-tools site keeps the plain day options.
+                                if !is_dev_tools_site() {
+                                    options.push((Some("none".to_owned()), t_string!(i18n, share_file_retention_none).to_owned()));
+                                    options.push((Some("always".to_owned()), t_string!(i18n, share_file_retention_always).to_owned()));
+                                }
+                                options
+                            }
+                            on_change=move |value: String| {
+                                let normalized = normalize_retention(&value).to_owned();
+                                set_local_store_value(RETENTION_STORE_KEY, &normalized);
+                            }
+                        />
+                    </div>
+                </div>
 
                 <div node_ref=file_tab_ref class="hidden">
                     <div class="flex flex-col gap-4">
@@ -211,7 +260,7 @@ pub fn ShareFileUploadPage() -> impl IntoView {
                             class:hidden=move || !shared_url.get().is_empty()>
                             <DragFile
                                 on_drop_file=move |file| {
-                                    upload_file(UploadParams::File(file), set_in_progress, set_shared_url, custom_server.get(), move |upload_result| {
+                                    upload_file(UploadParams::File(file), set_in_progress, set_shared_url, custom_server.get(), retention.get_untracked(), move |upload_result| {
                                         match upload_result {
                                             UploadResult::Success => {
                                                 selected_file.set(None);
@@ -230,6 +279,13 @@ pub fn ShareFileUploadPage() -> impl IntoView {
                                     });
                                 }
                                 on_paste_file=move |file| {selected_file.set(Some(file));}
+                                on_click=Callback::new(move |_| {
+                                    // Reuse the page's own file input so a picked file lands in the
+                                    // same change handler as the button below the drop zone.
+                                    if let Some(input) = file_input_ref.get_untracked() {
+                                        let _ = input.click();
+                                    }
+                                })
                                 />
                         </section>
 
@@ -381,6 +437,7 @@ fn upload_file(
     set_in_progress: WriteSignal<bool>,
     set_shared_url: WriteSignal<String>,
     custom_server_url: String,
+    retention: String,
     callback: impl Fn(UploadResult) + Send + Sync + 'static,
 ) {
     spawn_local(async move {
@@ -399,7 +456,10 @@ fn upload_file(
                 if file.size() <= max_file_size as f64 {
                     Request::post(service_name)
                         .header("content-type", &file.type_())
-                        .query([("file_name", file.name())])
+                        .query([
+                            ("file_name", file.name()),
+                            ("retention", retention.clone()),
+                        ])
                         .body(&file)
                 } else {
                     set_in_progress.set(false);
@@ -411,7 +471,7 @@ fn upload_file(
                 if text.len() <= max_file_size {
                     Request::post(service_name)
                         .header("content-type", get_media_content_type(&media_type))
-                        .query([("file_name", file_name)])
+                        .query([("file_name", file_name), ("retention", retention.clone())])
                         .body(&text)
                 } else {
                     set_in_progress.set(false);

@@ -6,7 +6,9 @@ use axum::{
 };
 use http::{HeaderValue, StatusCode};
 use model::share_file::{
-    share_file_info_dto::ShareFileInfoDto, share_file_server::ShareFileServerDto,
+    share_file_info_dto::ShareFileInfoDto,
+    share_file_retention::{DEFAULT_RETENTION, normalize_retention, retention_days},
+    share_file_server::ShareFileServerDto,
 };
 use nanoid::nanoid;
 
@@ -45,12 +47,21 @@ pub async fn share_file_upload(
         .ok_or(AppError::BadRequest("parameter 'file_name' is empty".to_owned()))?;
 
     let prepared_data = share_file_prepare_for_upload(request, file_name, 5 * 1024 * 1024).await?;
+
+    // A missing or unknown retention falls back to the default instead of storing a row
+    // forever by accident.
+    let retention = params
+        .get("retention")
+        .map(|value| normalize_retention(value))
+        .unwrap_or(DEFAULT_RETENTION);
+
     crate::db::share_files_db::create_share_file_in_db(
         &prepared_data.external_id,
         file_name,
         &prepared_data.mime_type,
         prepared_data.file_data,
         prepared_data.image_thumbnail,
+        retention_days(retention),
         &pool,
     )
     .await?;

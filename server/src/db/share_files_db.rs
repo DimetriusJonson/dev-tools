@@ -21,12 +21,13 @@ pub async fn create_share_file_in_db(
     content_type: &str,
     file_data: Vec<u8>,
     image_thumbnail: Option<Vec<u8>>,
+    retention_days: Option<i32>,
     pool: &DbPool,
 ) -> Result<i64, sqlx::Error> {
     sqlx::query_scalar(
         r#"
-            INSERT INTO share_files (external_id, file_name, mime_type, file_data, image_thumbnail) 
-            VALUES ($1, $2, $3, $4, $5)
+            INSERT INTO share_files (external_id, file_name, mime_type, file_data, image_thumbnail, expires_at) 
+            VALUES ($1, $2, $3, $4, $5, CASE WHEN $6::int IS NULL THEN NULL ELSE now() + make_interval(days => $6::int) END)
             RETURNING id
         "#,
     )
@@ -35,14 +36,17 @@ pub async fn create_share_file_in_db(
     .bind(content_type)
     .bind(file_data)
     .bind(image_thumbnail)
+    .bind(retention_days)
     .fetch_one(pool)
     .await
 }
 
 pub async fn delete_old_share_files_in_db(pool: &DbPool) -> Result<(), sqlx::Error> {
-    sqlx::query("delete from share_files where created_at < now() - INTERVAL '3 day'")
-        .execute(pool)
-        .await?;
+    sqlx::query(
+        "delete from share_files where expires_at is not null and expires_at < now()",
+    )
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
