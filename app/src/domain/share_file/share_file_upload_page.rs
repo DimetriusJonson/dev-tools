@@ -2,6 +2,7 @@ use fast_qr::convert::svg::SvgBuilder;
 use fast_qr::convert::{Builder, Shape};
 use fast_qr::{ECL, QRBuilder};
 use gloo_net::http::Request;
+use leptos::html::Div;
 use leptos::task::spawn_local;
 use leptos::{html, prelude::*};
 use leptos_router::hooks::use_query_map;
@@ -10,10 +11,13 @@ use web_sys::{File, HtmlInputElement};
 
 use crate::common::ui_utils::copy_to_clipboard;
 use crate::components::layout::message_banner::{Messages, show_error, show_info};
+use crate::components::layout::tabs::{TabItem, Tabs};
 use crate::components::ui::button::{Button, ButtonWidth};
+use crate::components::ui::code_mirror_editor::CodeMirrorEditor;
 use crate::components::ui::drag_file::DragFile;
 use crate::components::ui::file_input::FileInput;
-use crate::components::ui::select_input::SelectInput;
+use crate::components::ui::select_input::{SelectInput, SelectTextSize};
+use crate::components::ui::text_input::TextInput;
 use crate::domain::share_file::ShareStorage;
 use crate::i18n::*;
 
@@ -23,6 +27,15 @@ enum UploadResult {
     Success,
     Error(String),
     ExceedSize,
+}
+
+/// The extension a content file gets for a format: text reads as a plain `.txt`.
+fn content_extension(format: &str) -> &'static str {
+    match format {
+        "xml" => "xml",
+        "text" => "txt",
+        _ => "json",
+    }
 }
 
 #[component]
@@ -45,6 +58,35 @@ pub fn ShareFileUploadPage() -> impl IntoView {
         Memo::new(move |_| t_string!(i18n, share_file_upload_exceed_file_size).to_owned());
 
     let mode = move || params.read().get("mode").unwrap_or("file".to_owned());
+
+    // The "Content" tab opens when the page was reached with a format from another page, so
+    // the text that page handed over lands straight in the editor.
+    let initial_format = match mode().as_str() {
+        "xml" | "json" | "text" => mode(),
+        _ => "json".to_owned(),
+    };
+    let (tab_selected, set_tab_selected) = signal(usize::from(mode() != "file"));
+    let file_tab_ref = NodeRef::<Div>::new();
+    let content_tab_ref = NodeRef::<Div>::new();
+    let content_name = RwSignal::new(format!("snippet.{}", content_extension(&initial_format)));
+    let content_format = RwSignal::new(initial_format);
+    let content = RwSignal::new(share_storage.0.get_untracked());
+
+    // The file name follows the format until the user gives it a name of their own.
+    Effect::watch(
+        move || content_format.get(),
+        move |format, _prev, _| {
+            let name = content_name.get_untracked();
+            if name.is_empty()
+                || ["snippet.xml".to_owned(), "snippet.json".to_owned(), "snippet.txt".to_owned()]
+                    .iter()
+                    .any(|default| *default == name)
+            {
+                content_name.set(format!("snippet.{}", content_extension(format)));
+            }
+        },
+        false,
+    );
 
     Effect::watch(
         move || shared_url.get(),
@@ -84,19 +126,24 @@ pub fn ShareFileUploadPage() -> impl IntoView {
         }
     };
 
-    let on_upload_text_click = move |_| {
+    let on_upload_content_click = move |_| {
+        let name = content_name.get_untracked();
+        let format = content_format.get_untracked();
         upload_file(
-            UploadParams::Text(mode(), share_storage.0.get_untracked()),
+            UploadParams::Text(
+                format.clone(),
+                content.get_untracked(),
+                if name.trim().is_empty() {
+                    format!("snippet.{}", content_extension(&format))
+                } else {
+                    name
+                },
+            ),
             set_in_progress,
             set_shared_url,
             custom_server.get(),
             move |upload_result| match upload_result {
                 UploadResult::Success => {
-                    selected_file.set(None);
-                    if let Some(input_ref) = file_input_ref.write().as_mut() {
-                        input_ref.set_files(None);
-                    }
-
                     show_info(upload_success_memo.get_untracked(), messages);
                 }
                 UploadResult::Error(err) => {
@@ -138,76 +185,147 @@ pub fn ShareFileUploadPage() -> impl IntoView {
     });
 
     view! {
-        <div class="w-full overflow-y-auto px-4 py-5 text-[15px]">
-            <div class="mx-auto flex w-full max-w-3xl flex-col gap-4">
-                <Show when=move || { mode() == "file" }>
-                    <section class="fade-in flex justify-center rounded-2xl border border-line bg-surface p-5 shadow-panel"
-                        class:hidden=move || !shared_url.get().is_empty()>
-                        <DragFile
-                            on_drop_file=move |file| {
-                                upload_file(UploadParams::File(file), set_in_progress, set_shared_url, custom_server.get(), move |upload_result| {
-                                    match upload_result {
-                                        UploadResult::Success => {
-                                            selected_file.set(None);
-                                            if let Some(input_ref) = file_input_ref.write().as_mut() {
-                                                input_ref.set_files(None);
-                                            }
-                                            show_info(upload_success_memo.get_untracked(), messages);
-                                        },
-                                        UploadResult::Error(err) => {
-                                            show_error(err, messages);
-                                        },
-                                        UploadResult::ExceedSize => {
-                                            show_error(upload_exceed_file_size_memo.get_untracked(), messages)
-                                        },
-                                    }
-                                });
-                            }
-                            on_paste_file=move |file| {selected_file.set(Some(file));}
-                            />
-                    </section>
-                </Show>
+        <div class="flex min-h-0 w-full flex-1 flex-col px-4 py-5 text-[15px]">
+            <div class="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-4">
+                <Tabs
+                    class_name="shrink-0".to_owned()
+                    items=move || {
+                        vec![
+                            TabItem::new_simple(
+                                &t_string!(i18n, share_file_tab_file).to_owned(),
+                                file_tab_ref,
+                            ),
+                            TabItem::new_simple(
+                                &t_string!(i18n, share_file_tab_content).to_owned(),
+                                content_tab_ref,
+                            ),
+                        ]
+                    }
+                    tab_selected=tab_selected
+                    set_tab_selected=set_tab_selected
+                />
 
-                <Show when=move || { mode() == "file" }>
-                    <section class="flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-surface p-5 shadow-panel"
-                        class:hidden=move || !shared_url.get().is_empty()>
-                        <div class="min-w-0 flex-1">
-                            <FileInput node_ref=file_input_ref on:change=move |event| {
-                                let input_file = event_target::<HtmlInputElement>(&event);
-                                if let Some(files) = input_file.files() && files.length() > 0 {
-                                    selected_file.set(files.get(0));
+                <div node_ref=file_tab_ref class="hidden">
+                    <div class="flex flex-col gap-4">
+                        <section class="fade-in flex justify-center rounded-2xl border border-line bg-surface p-5 shadow-panel"
+                            class:hidden=move || !shared_url.get().is_empty()>
+                            <DragFile
+                                on_drop_file=move |file| {
+                                    upload_file(UploadParams::File(file), set_in_progress, set_shared_url, custom_server.get(), move |upload_result| {
+                                        match upload_result {
+                                            UploadResult::Success => {
+                                                selected_file.set(None);
+                                                if let Some(input_ref) = file_input_ref.write().as_mut() {
+                                                    input_ref.set_files(None);
+                                                }
+                                                show_info(upload_success_memo.get_untracked(), messages);
+                                            },
+                                            UploadResult::Error(err) => {
+                                                show_error(err, messages);
+                                            },
+                                            UploadResult::ExceedSize => {
+                                                show_error(upload_exceed_file_size_memo.get_untracked(), messages)
+                                            },
+                                        }
+                                    });
                                 }
-                            }/>
-                        </div>
-                        <Button
-                            title=move || "".to_owned()
-                            label=move || t_string!(i18n, share_file_upload_page_upload_btn_label).to_owned()
-                            button_width=ButtonWidth::Auto
-                            loading=move || in_progress.get()
-                            on_click=on_upload_file_click
-                            disabled=move || in_progress.get() || selected_file.read().is_none()
-                        />
-                    </section>
-                </Show>
+                                on_paste_file=move |file| {selected_file.set(Some(file));}
+                                />
+                        </section>
 
-                <Show when=move || { mode() != "file" }>
-                    <section class="flex items-center justify-center rounded-2xl border border-line bg-surface p-5 shadow-panel"
+                        <section class="flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-surface p-5 shadow-panel"
+                            class:hidden=move || !shared_url.get().is_empty()>
+                            <div class="min-w-0 flex-1">
+                                <FileInput node_ref=file_input_ref on:change=move |event| {
+                                    let input_file = event_target::<HtmlInputElement>(&event);
+                                    if let Some(files) = input_file.files() && files.length() > 0 {
+                                        selected_file.set(files.get(0));
+                                    }
+                                }/>
+                            </div>
+                            <Button
+                                title=move || "".to_owned()
+                                label=move || t_string!(i18n, share_file_upload_page_upload_btn_label).to_owned()
+                                button_width=ButtonWidth::Auto
+                                loading=move || in_progress.get()
+                                on_click=on_upload_file_click
+                                disabled=move || in_progress.get() || selected_file.read().is_none()
+                            />
+                        </section>
+                    </div>
+                </div>
+
+                <div node_ref=content_tab_ref class="hidden min-h-0 flex-1">
+                    <section class="flex h-full min-h-0 flex-col gap-4 rounded-2xl border border-line bg-surface p-5 shadow-panel"
                         class:hidden=move || !shared_url.get().is_empty()>
-                        <Button
-                            title=move || "".to_owned()
-                            label=move || format!("{} {}", t_string!(i18n, share_file_upload_page_upload_btn_label), mode())
-                            button_width=ButtonWidth::Auto
-                            loading=move || in_progress.get()
-                            on_click=on_upload_text_click
-                            disabled=move || in_progress.get()
-                        />
+                        <h2 class="shrink-0 text-[15px] font-bold text-ink">
+                            {t!(i18n, share_file_tab_content)}
+                        </h2>
+
+                        <div class="flex shrink-0 flex-wrap items-end gap-3">
+                            <label class="flex min-w-0 flex-1 flex-col gap-1 text-[13px] font-bold text-ink-muted">
+                                {t!(i18n, share_file_content_filename_label)}
+                                <TextInput
+                                    name={"content_name".to_owned()}
+                                    class_name="w-full".to_owned()
+                                    placeholder=move || "".to_owned()
+                                    input_type={"text".to_owned()}
+                                    value=content_name.read_only()
+                                    set_value=content_name.write_only()
+                                />
+                            </label>
+
+                            <div class="w-40">
+                                <SelectInput
+                                    name={"content_format".to_owned()}
+                                    class_name="w-full".to_owned()
+                                    text_size=SelectTextSize::Base
+                                    value=content_format.read_only()
+                                    set_value=content_format.write_only()
+                                    label=move || t_string!(i18n, share_file_content_format_label).to_owned()
+                                    not_selected_text=move || "".to_owned()
+                                    options=move || {vec![
+                                        (Some("xml".to_owned()), "XML".to_owned()),
+                                        (Some("json".to_owned()), "JSON".to_owned()),
+                                        (Some("text".to_owned()), "TXT".to_owned()),
+                                        ]}
+                                    on_change=move |_value: String| {}
+                                />
+                            </div>
+                        </div>
+
+                        <div class="min-h-40 flex-1 overflow-hidden rounded-lg border border-line bg-surface">
+                            <CodeMirrorEditor
+                                element_id="share-file-content-editor".to_owned()
+                                class_name="h-full".to_owned()
+                                placeholder=Box::new(
+                                    move || t_string!(i18n, share_file_content_placeholder).to_owned(),
+                                )
+                                lang=content_format.read_only()
+                                value=content.read_only()
+                                set_value=content.write_only()
+                                read_only=false
+                                init_on_mount=true
+                            />
+                        </div>
+
+                        <div class="flex shrink-0 justify-end">
+                            <Button
+                                title=move || "".to_owned()
+                                label=move || t_string!(i18n, share_file_upload_page_upload_btn_label).to_owned()
+                                button_width=ButtonWidth::Auto
+                                loading=move || in_progress.get()
+                                on_click=on_upload_content_click
+                                disabled=move || in_progress.get() || content.read().trim().is_empty()
+                            />
+                        </div>
                     </section>
-                </Show>
+                </div>
 
                 {move || custom_servers_resource.get().map(|custom_servers| {
                         let hidden = custom_servers.is_empty() || !shared_url.get().is_empty();
                         view! {
-                            <section class="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface p-5 shadow-panel"
+                            <section class="flex shrink-0 flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface p-5 shadow-panel"
                                 class:hidden=hidden>
                                 <label for="server_addr" class="text-[13px] font-bold text-ink-muted"
                                     title=move || {t_string!(i18n, share_file_upload_page_server_addr_title).to_owned()}
@@ -253,23 +371,6 @@ pub fn ShareFileUploadPage() -> impl IntoView {
                         <div class="flex w-full justify-center px-4" inner_html=qr_code_svg />
                     </section>
                 </Show>
-
-                <Show when=move || { mode() == "file" }>
-                    <section class="rounded-2xl border border-line bg-surface p-5 shadow-panel">
-                        <ul class="list-decimal space-y-1 text-[13px] leading-relaxed text-ink-muted [&_b]:font-bold [&_b]:text-ink">
-                            <li>{t!(i18n, share_file_upload_info_1, <b> = <b />)}</li>
-                            <ul class="list-disc pl-4">
-                                <li>{t!(i18n, share_file_upload_info_2)}</li>
-                                <li>{t!(i18n, share_file_upload_info_3)}</li>
-                            </ul>
-
-                            <li>{t!(i18n, share_file_upload_info_4, <b> = <b />)}</li>
-                            <li>{t!(i18n, share_file_upload_info_5, <b> = <b />)}</li>
-                            <li>{t!(i18n, share_file_upload_info_6)}</li>
-                            <li>{t!(i18n, share_file_upload_info_7, <b> = <b />)}</li>
-                        </ul>
-                    </section>
-                </Show>
             </div>
         </div>
     }
@@ -306,10 +407,18 @@ fn upload_file(
                     return;
                 }
             }
-            UploadParams::Text(media_type, text) => Request::post(service_name)
-                .header("content-type", get_media_content_type(&media_type))
-                .query([("file_name", format!("data.{}", media_type))])
-                .body(&text),
+            UploadParams::Text(media_type, text, file_name) => {
+                if text.len() <= max_file_size {
+                    Request::post(service_name)
+                        .header("content-type", get_media_content_type(&media_type))
+                        .query([("file_name", file_name)])
+                        .body(&text)
+                } else {
+                    set_in_progress.set(false);
+                    callback(UploadResult::ExceedSize);
+                    return;
+                }
+            }
         };
 
         match request {
@@ -375,5 +484,5 @@ fn get_media_content_type(media_type: &str) -> &str {
 
 enum UploadParams {
     File(File),
-    Text(String, String),
+    Text(String, String, String),
 }
