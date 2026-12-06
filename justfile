@@ -9,10 +9,10 @@ default:
     @just --list
 
 set-env: 
-    LEPTOS_TAILWIND_VERSION="v4.3.3" TAURI_SIGNING_PRIVATE_KEY=$(cat ~/.tauri/dev-tools.key)
+    LEPTOS_TAILWIND_VERSION="v4.3.3"
 
 build: (set-env)
-    cargo tauri build
+    TAURI_SIGNING_PRIVATE_KEY=$(cat ~/.tauri/dev-tools.key) cargo tauri build
 
 tauri-dev: (set-env)
     cargo tauri dev
