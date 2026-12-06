@@ -23,7 +23,7 @@ No SSR: `server/src/app_router/index_router.rs` returns a static loading shell a
 
 ## Commands
 
-- Web dev: `LEPTOS_TAILWIND_VERSION=v4.3.3 cargo leptos watch` → `http://127.0.0.1:3000` (live reload on `3001`).
+- Web dev: `just watch` (wraps `cargo leptos watch` with `LEPTOS_TAILWIND_VERSION=v4.3.3`) → `http://127.0.0.1:3000` (live reload on `3001`).
 - Desktop dev: `just tauri-dev` (Tauri runs `cargo leptos watch`).
 - Desktop release bundle: `just build`.
 - Frontend-only release: `cargo leptos build --frontend-only --release`.
@@ -46,6 +46,7 @@ No SSR: `server/src/app_router/index_router.rs` returns a static loading shell a
 - Add strings to both `app/locales/en.json` and `app/locales/ru.json`; `app/build.rs` generates i18n code at build time (`en` is default).
 - REST client requests are proxied through `/rest_client_send`; HTML previews go through the proxy middleware. Do not switch to direct browser fetch.
 - `index_router` caches the rendered shell in a process-wide `RwLock`; restart the server after editing it.
+- cargo-leptos 0.3.10–0.3.13 hangs on Ctrl+C while its reload task is probing the reload port (timeout-less `TcpStream::connect`, which stalls ~2 min here because SYNs to closed loopback ports are dropped); after the probe it subscribes to the shutdown broadcast too late and hangs forever holding the reload port, so the next run fails with `Reload TCP port ... already in use`. Use `just watch`, which SIGKILLs stragglers; for a bare `cargo leptos watch`, kill the leftover `cargo-leptos`/`target/debug/server` processes by hand.
 - Tailwind v4 input is `style/tailwind.css`; `cargo leptos` needs `LEPTOS_TAILWIND_VERSION` to fetch the pinned CLI.
 - Theme colours are CSS variables in `style/tailwind.css`: `:root` is the light palette, `html.dark`/`html[data-theme="dark"]` the dark one, mapped to utilities through `@theme inline`. Components ask for semantic names (`bg-surface`, `text-ink`, `border-line`, `bg-surface-alt`), never for a Tailwind colour plus a `dark:` twin; global element styling (body, form controls, placeholder, scrollbar, selection) lives in the `@layer base` block there too.
 - `cargo fmt --all` rewrites many untouched files (the repo is not fmt-clean) and stable rustfmt ignores the unstable options in `rustfmt.toml`. Format only files you changed.

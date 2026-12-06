@@ -47,6 +47,34 @@ clean-linux: (set-env)
         fi
     done
 
+# Web dev watch. Wraps `cargo leptos watch` because cargo-leptos 0.3.10–0.3.13 hangs on
+# Ctrl+C: the reload service probes the reload port with a `TcpStream::connect` that has no
+# timeout (SYNs to closed loopback ports hang for ~2 min here), so it cannot react to SIGINT;
+# after the probe finally returns it binds the port but subscribes to the shutdown broadcast
+# only afterwards, misses the already-sent signal and hangs forever holding the reload port,
+# which makes the next run fail with "Reload TCP port ... already in use". Forward the signal,
+# then SIGKILL whatever survives (the server child lives in its own process group).
+watch:
+    #!/usr/bin/env bash
+    set -e
+    LEPTOS_TAILWIND_VERSION="${LEPTOS_TAILWIND_VERSION:-v4.3.3}" cargo leptos watch &
+    watch_pid=$!
+    cleanup() {
+        trap - INT TERM
+        kill -INT "$watch_pid" 2>/dev/null || true
+        for _ in $(seq 1 10); do
+            kill -0 "$watch_pid" 2>/dev/null || break
+            sleep 1
+        done
+        if kill -0 "$watch_pid" 2>/dev/null; then
+            pkill -9 -P "$watch_pid" 2>/dev/null || true
+            kill -9 "$watch_pid" 2>/dev/null || true
+        fi
+        exit 130
+    }
+    trap cleanup INT TERM
+    wait "$watch_pid"
+
 # Tag and push `v<version>`; the release workflow triggers on `v*`, so a bare version never builds.
 github-release version:
     #!/usr/bin/env bash
