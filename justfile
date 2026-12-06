@@ -8,15 +8,21 @@ set export := true
 default:
     @just --list
 
-build:
-    LEPTOS_TAILWIND_VERSION="v4.3.3" TAURI_SIGNING_PRIVATE_KEY=$(cat ~/.tauri/dev-tools.key) cargo tauri build
+set-env: 
+    LEPTOS_TAILWIND_VERSION="v4.3.3" TAURI_SIGNING_PRIVATE_KEY=$(cat ~/.tauri/dev-tools.key)
 
-tauri-dev: (clean)
-    LEPTOS_TAILWIND_VERSION="v4.3.3" TAURI_SIGNING_PRIVATE_KEY=$(cat ~/.tauri/dev-tools.key) cargo tauri dev
+build: (set-env)
+    cargo tauri build
+
+tauri-dev: (set-env)
+    cargo tauri dev
+
+tauri-dev-linux: (clean-linux)
+    cargo tauri dev
 
 # Kill a stale desktop app instance: the single-instance plugin keeps a DBus lock, so an
 # orphaned process makes every new `tauri-dev` exit right after the build.
-clean:
+clean-linux: (set-env)
     #!/usr/bin/env bash
     set -e
     # Match on the executable itself, not the command line: `pgrep -f` alone would also
@@ -48,10 +54,3 @@ github-release version:
     TAG="v${version#v}"
     git tag -a "$TAG" -m "release $TAG"
     git push origin -f "$TAG"
-
-github-release-fix version:
-    #!/usr/bin/env bash
-    set -e
-    TAG="v${version#v}"
-    git tag -f "$TAG" -m "release $TAG"
-    git push origin -f "$TAG"   
