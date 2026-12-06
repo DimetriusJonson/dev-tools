@@ -62,10 +62,23 @@ pub fn ShareFileViewPage() -> impl IntoView {
 
     let (text, set_text) = signal("".to_owned());
     let (code_lang, set_code_lang) = signal("text".to_owned());
+    let (text_loading, set_text_loading) = signal(false);
 
     view! {
         <div class="flex min-h-0 w-full flex-1 flex-col gap-3 px-4 py-4 text-[15px]">
-            {move || share_info_resource.get().map(|info| {
+            <Show
+                when=move || share_info_resource.get().is_some()
+                fallback=move || view! {
+                    <div class="flex flex-1 flex-col items-center justify-center gap-3 text-ink-muted">
+                        <svg class="animate-spin [animation-duration:500ms] h-6 w-6" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                        </svg>
+                        <span class="text-sm font-semibold">{t_string!(i18n, loading_progress)}</span>
+                    </div>
+                }
+            >
+                {move || share_info_resource.get().map(|info| {
                 info.map(|info|{
                     let is_image = info.is_image();
                     let file_name = info.file_name().to_owned();
@@ -81,7 +94,7 @@ pub fn ShareFileViewPage() -> impl IntoView {
 
                     if info.file_size() < 100 * 1024 && let Some(lang) = get_mime_code_lang(info.mime_type()) {
                         set_code_lang.set(lang.to_owned());
-                        load_text(dowload_url.to_owned(), set_text, messages);
+                        load_text(dowload_url.to_owned(), set_text, set_text_loading, messages);
                     } else {
                         set_code_lang.set("".to_owned());
                     }
@@ -105,6 +118,13 @@ pub fn ShareFileViewPage() -> impl IntoView {
                                 <span class="truncate">{panel_name.clone()}</span>
                                 <span>{"\u{00b7}"}</span>
                                 <span>{size_text.clone()}</span>
+                                <Show when=move || text_loading.get()>
+                                    <svg class="animate-spin [animation-duration:500ms] h-3.5 w-3.5 shrink-0" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                                    </svg>
+                                    <span class="shrink-0">{t_string!(i18n, loading_progress)}</span>
+                                </Show>
                             </div>
                             <div class="cm-fill min-h-0 flex-1">
                                 <CodeMirrorEditor
@@ -145,24 +165,37 @@ pub fn ShareFileViewPage() -> impl IntoView {
                     }
                 })
             })}
+            </Show>
         </div>
     }
 }
 
-fn load_text(url: String, set_text: WriteSignal<String>, messages: Messages) {
+fn load_text(
+    url: String,
+    set_text: WriteSignal<String>,
+    set_text_loading: WriteSignal<bool>,
+    messages: Messages,
+) {
     spawn_local(async move {
         set_text.set("".to_owned());
-        match Request::get(&url).build() {
+        set_text_loading.set(true);
+
+        let result = match Request::get(&url).build() {
             Ok(request) => match request.send().await {
                 Ok(response) => match response.text().await {
-                    Ok(data) => {
-                        set_text.set(data);
-                    }
-                    Err(err) => show_error(err.to_string(), messages),
+                    Ok(data) => Ok(data),
+                    Err(err) => Err(err.to_string()),
                 },
-                Err(err) => show_error(err.to_string(), messages),
+                Err(err) => Err(err.to_string()),
             },
-            Err(err) => show_error(err.to_string(), messages),
+            Err(err) => Err(err.to_string()),
+        };
+
+        set_text_loading.set(false);
+
+        match result {
+            Ok(data) => set_text.set(data),
+            Err(err) => show_error(err, messages),
         }
     })
 }
