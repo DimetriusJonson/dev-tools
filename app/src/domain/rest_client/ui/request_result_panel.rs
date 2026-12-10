@@ -39,6 +39,7 @@ pub fn RequestResultPanel(
     let tab_request_raw_ref = NodeRef::<Div>::new();
 
     let (request_result, _) = signal(RequestResult::default());
+    let auto_format = RwSignal::new(AutoFormat::Off);
 
     Effect::new(move || {
         spawn_local(async move {
@@ -74,7 +75,17 @@ pub fn RequestResultPanel(
                                 .unwrap_or("html".to_owned()),
                         );
 
-                        request_result.read_untracked().set_body().set(body.to_owned())
+                        request_result.read_untracked().set_body().set(body.to_owned());
+
+                        match auto_format.get_untracked() {
+                            AutoFormat::Off => (),
+                            AutoFormat::On => {
+                                format_response_body(&request_result.read_untracked(), messages, false)
+                            }
+                            AutoFormat::Inverse => {
+                                format_response_body(&request_result.read_untracked(), messages, true)
+                            }
+                        }
                     }
                     RestClientResponseBody::Attachment(file_name) => {
                         request_result.read_untracked().set_attachment().set((
@@ -108,22 +119,17 @@ pub fn RequestResultPanel(
     };
 
     let on_format_click = move |e: MouseEvent| {
-        let (xml_lang, json_lang) = get_format_lang_by_event(e);
+        let inverse = e.alt_key();
+        let active = if inverse { AutoFormat::Inverse } else { AutoFormat::On };
+        let next = if auto_format.get_untracked() == active {
+            AutoFormat::Off
+        } else {
+            active
+        };
+        auto_format.set(next);
 
-        if request_result.read_untracked().lang().get_untracked() == xml_lang {
-            let formatted_xml =
-                match format_xml(&request_result.read_untracked().body().read_untracked(), 4) {
-                    Ok(formatted_text) => formatted_text,
-                    Err(err) => {
-                        show_error(format!("Cant format xml: {}", err), messages);
-                        return;
-                    }
-                };
-            request_result.read_untracked().set_body().set(formatted_xml);
-        } else if request_result.read_untracked().lang().get_untracked() == json_lang {
-            let formatted_json =
-                format_json(&request_result.read_untracked().body().read_untracked(), 4);
-            request_result.read_untracked().set_body().set(formatted_json);
+        if next != AutoFormat::Off {
+            format_response_body(&request_result.read_untracked(), messages, inverse);
         }
     };
 
@@ -231,7 +237,12 @@ pub fn RequestResultPanel(
                             }>
                                 <IconButton
                                     label=move || t_string!(i18n, rest_client_result_format_title).to_owned()
-                                    color=IconButtonColor::Plain
+                                    color=Signal::derive(move || match auto_format.get() {
+                                        AutoFormat::Off => IconButtonColor::Plain,
+                                        AutoFormat::On => IconButtonColor::Accent,
+                                        AutoFormat::Inverse => IconButtonColor::Danger,
+                                    })
+                                    pressed=Signal::derive(move || auto_format.get() != AutoFormat::Off)
                                     on_click=Callback::new(on_format_click)
                                 >
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
@@ -306,6 +317,34 @@ pub fn RequestResultPanel(
                 <RequestRawPanel node_ref=tab_request_raw_ref request_raw=request_result.read_untracked().request_raw() params />
             </div>
         </div>
+    }
+}
+
+/// State of the response auto-formatting toggle: off, on for the response type, or on with
+/// the type inverted (JSON formatted as XML and XML as JSON).
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum AutoFormat {
+    #[default]
+    Off,
+    On,
+    Inverse,
+}
+
+fn format_response_body(result: &RequestResult, messages: Messages, inverse: bool) {
+    let target = match (result.lang().get_untracked().as_str(), inverse) {
+        ("xml", false) => "xml",
+        ("json", false) => "json",
+        ("xml", true) => "json",
+        ("json", true) => "xml",
+        _ => return,
+    };
+
+    match target {
+        "xml" => match format_xml(&result.body().get_untracked(), 4) {
+            Ok(formatted_xml) => result.set_body().set(formatted_xml),
+            Err(err) => show_error(format!("Cant format xml: {}", err), messages),
+        },
+        _ => result.set_body().set(format_json(&result.body().get_untracked(), 4)),
     }
 }
 
