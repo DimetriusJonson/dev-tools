@@ -6,5 +6,9 @@
   "0.6.4": {
     "en": "The app now announces new releases and installs them from inside the window: check, download and restart. macOS builds ship an updater package again, so Mac users get updates too.",
     "ru": "Приложение само сообщает о новых релизах и устанавливает их в окне: проверка, загрузка и перезапуск. Сборки для macOS снова содержат пакет обновления, поэтому обновления доходят и до Mac."
+  },
+  "0.6.5": {
+    "en": "Share links now have a retention period selector, and the share page opens with File/Content tabs and upload from the editor. Download and remove no longer hang, and the variables table gained a proper empty state. Plus a batch of backend fixes and hardening: proxy IP spoofing, duplicate submissions, expired links staying downloadable, header injection and unbounded caches.",
+    "ru": "У ссылок share появился выбор срока хранения, а страница share открывается с вкладками File/Content и загрузкой файла из редактора. Скачивание и удаление больше не зависают, в таблице переменных появилось пустое состояние. Плюс пакет исправлений бэкенда: подмена IP через прокси, повторная отправка, истёкшие ссылки оставались доступными, инъекции в заголовки и неограниченные кэши."
   }
 }
