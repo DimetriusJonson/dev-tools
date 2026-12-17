@@ -93,6 +93,27 @@ watch:
     trap cleanup INT TERM
     wait "$watch_pid"
 
+watch-linux: (clean-linux)
+    #!/usr/bin/env bash
+    set -e
+    LEPTOS_TAILWIND_VERSION="${LEPTOS_TAILWIND_VERSION:-v4.3.3}" cargo leptos watch &
+    watch_pid=$!
+    cleanup() {
+        trap - INT TERM
+        kill -INT "$watch_pid" 2>/dev/null || true
+        for _ in $(seq 1 10); do
+            kill -0 "$watch_pid" 2>/dev/null || break
+            sleep 1
+        done
+        if kill -0 "$watch_pid" 2>/dev/null; then
+            pkill -9 -P "$watch_pid" 2>/dev/null || true
+            kill -9 "$watch_pid" 2>/dev/null || true
+        fi
+        exit 130
+    }
+    trap cleanup INT TERM
+    wait "$watch_pid"
+
 # Tag and push `v<version>`; the release workflow triggers on `v*`, so a bare version never builds.
 github-release version:
     #!/usr/bin/env bash
