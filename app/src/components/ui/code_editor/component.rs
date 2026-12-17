@@ -7,11 +7,13 @@
 use leptos::html::{Div, Input, Textarea};
 use leptos::prelude::*;
 use std::sync::{Arc, Mutex};
-use web_sys::KeyboardEvent;
+use web_sys::wasm_bindgen::JsCast;
+use web_sys::{Element, KeyboardEvent, MouseEvent};
 
 use crate::i18n::*;
 
 use super::controller::{EditorController, EditorState};
+use super::fold;
 use super::highlights::EditorHighlight;
 
 #[component]
@@ -39,11 +41,18 @@ pub fn CodeEditor(
     let root_ref = NodeRef::<Div>::new();
     let lines_ref = NodeRef::<Div>::new();
     let textarea_ref = NodeRef::<Textarea>::new();
+    let fold_layer_ref = NodeRef::<Div>::new();
     let search_input_ref = NodeRef::<Input>::new();
 
     let state =
         Arc::new(Mutex::new(EditorState::new(&value.get_untracked(), &lang.get_untracked(), read_only)));
-    let controller = EditorController::new(state.clone(), lines_ref, textarea_ref, root_ref);
+    let controller = EditorController::new(
+        state.clone(),
+        lines_ref,
+        textarea_ref,
+        root_ref,
+        fold_layer_ref,
+    );
 
     let (search_open, set_search_open) = signal(false);
     // `(active, total)` of the search, `(0, 0)` when nothing matches.
@@ -54,17 +63,39 @@ pub fn CodeEditor(
         None => String::new(),
     });
 
-    // The whole edit funnel: read the textarea, refresh the model, echo to the signal,
-    // re-run an active search and repaint. `set_text` is a no-op when the text did not
-    // change, so the `compositionend` and the `input` that follows it cannot double-apply.
+    // The whole edit funnel: read the textarea, map the edited view back to the document,
+    // refresh the model, echo to the signal and repaint. `set_text` is a no-op when the
+    // text did not change, so the `compositionend` and the `input` that follows it cannot
+    // double-apply.
     let commit = {
         let controller = controller.clone();
         let state = state.clone();
         UnsyncCallback::new(move |()| {
             let Some(textarea) = textarea_ref.get_untracked() else { return };
-            let text = textarea.value();
-            controller.set_text(&text);
-            set_value.set(text);
+            let view = textarea.value();
+
+            // The textarea holds the view: with collapsed folds its value carries the
+            // marker lines, spliced back into the document here. An edit that broke the
+            // marker structure takes the text as-is and unfolds everything.
+            let doc = {
+                let mut state = state.lock().unwrap();
+                if fold::any_collapsed(&state.folds) {
+                    match fold::expand(&state.model, &state.folds, &view) {
+                        Some(doc) => doc,
+                        None => {
+                            for f in &mut state.folds {
+                                f.collapsed = false;
+                            }
+                            view.to_owned()
+                        }
+                    }
+                } else {
+                    view
+                }
+            };
+
+            controller.set_text(&doc);
+            set_value.set(doc);
 
             let query = state.lock().unwrap().query.clone();
             if !query.is_empty() {
@@ -161,8 +192,31 @@ pub fn CodeEditor(
         }
     });
 
+    // The fold buttons are painted by the controller, so their clicks are delegated:
+    // the layer holds nothing but `button.ce-fold-btn`, each carrying its fold's start
+    // line in `data-start`.
+    let on_fold_click = {
+        let controller = controller.clone();
+        move |ev: MouseEvent| {
+            let Some(target) = ev.target() else { return };
+            let Some(element) = target.dyn_ref::<Element>() else { return };
+            let Some(button) = element.closest("button.ce-fold-btn").ok().flatten() else {
+                return;
+            };
+            let Some(start) =
+                button.get_attribute("data-start").and_then(|start| start.parse::<usize>().ok())
+            else {
+                return;
+            };
+            ev.stop_propagation();
+            controller.toggle_fold(start);
+        }
+    };
+
     // Mount plus every external change of `value`: the echo of our own `set_value` is
     // skipped (the model already holds it), everything else is pushed into the editor.
+    // The first run paints the overlay: the model starts equal to the value, but the
+    // DOM nodes only exist after the mount.
     {
         let state = state.clone();
         let controller = controller.clone();
@@ -175,6 +229,9 @@ pub fn CodeEditor(
                 return;
             }
             if next == state.lock().unwrap().model.text() {
+                if !state.lock().unwrap().painted {
+                    controller.render();
+                }
                 return;
             }
             if let Some(textarea) = textarea_ref.get_untracked() {
@@ -193,15 +250,49 @@ pub fn CodeEditor(
         });
     }
 
+    // A language switch recomputes the folds (a different language folds differently):
+    // everything unfolds, and the textarea value is re-projected from the new view.
     {
         let state = state.clone();
         let controller = controller.clone();
         Effect::new(move || {
             let lang = lang.get();
-            if lang == state.lock().unwrap().lang {
+            let mut state = state.lock().unwrap();
+            if lang == state.lang {
                 return;
             }
-            state.lock().unwrap().lang = lang;
+            state.lang = lang.clone();
+            state.folds = fold::compute(state.model.text(), &lang);
+            let desired =
+                fold::project(&state.model, &state.folds).unwrap_or_else(|| state.model.text().to_owned());
+            if let Some(textarea) = textarea_ref.get_untracked() {
+                if textarea.value() != desired {
+                    let _ = textarea.set_value(&desired);
+                }
+            }
+            drop(state);
+            controller.render();
+        });
+    }
+
+    // The fold-button labels follow the UI locale; the buttons are painted by the
+    // controller, so the effect repaints the layer after a locale switch.
+    {
+        let state = state.clone();
+        let controller = controller.clone();
+        let i18n = i18n.clone();
+        Effect::new(move || {
+            let _ = i18n.get_locale(); // tracked: re-run on every locale switch
+            let labels = (
+                t_string!(i18n, code_editor_fold_btn).to_owned(),
+                t_string!(i18n, code_editor_unfold_btn).to_owned(),
+            );
+            let mut state = state.lock().unwrap();
+            if state.fold_labels == labels {
+                return;
+            }
+            state.fold_labels = labels;
+            drop(state);
             controller.render();
         });
     }
@@ -222,6 +313,8 @@ pub fn CodeEditor(
             class:hidden={move || hidden.as_ref().map(|v| v()).unwrap_or_default()}
         >
             <div class="ce-lines" node_ref=lines_ref></div>
+
+            <div class="ce-fold-layer" node_ref=fold_layer_ref on:click=on_fold_click></div>
 
             <textarea
                 class="ce-textarea"

@@ -423,9 +423,14 @@ html[data-theme="dark"] {
   /* Both layers must measure text identically, so the font, the line height and the tab
      size live on the root and are inherited by the textarea and the overlay alike. */
   font-family: "Cascadia Code", "Fira Code", Consolas, "Courier New", monospace;
-  font-size: 0.8125rem;
+  --ce-font-size: 0.8125rem;
+  font-size: var(--ce-font-size);
   line-height: 1.5;
   tab-size: 4;
+
+  /* One painted row: the fold buttons position themselves by it, so it must stay equal
+     to `font-size * line-height`. */
+  --ce-line-h: calc(var(--ce-font-size) * 1.5);
 
   /* The gutter is one `ch` per digit of the last line number plus a gap; the textarea
      pads by the same amount through the same variable. */
@@ -443,6 +448,43 @@ html[data-theme="dark"] {
   inset: 0;
   overflow: hidden;
   pointer-events: none;
+}
+
+/* The fold buttons live in their own layer above the textarea: the layer itself never
+   takes the pointer, only the buttons do, and it travels with the textarea's scroll. */
+.ce-fold-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.ce-fold-btn {
+  position: absolute;
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: calc(var(--ce-gutter-ch) * 1ch + 1ch);
+  height: var(--ce-line-h);
+  padding: 0 0.15ch 0 0;
+  border: none;
+  background: transparent;
+  color: var(--text-disabled);
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.ce-fold-btn:hover {
+  color: var(--text);
+  background: var(--panel-bg-hover);
+}
+
+/* The marker line stands in for the hidden lines of a collapsed fold. */
+.ce-fold-marker {
+  color: var(--text-disabled);
 }
 
 .ce-line {

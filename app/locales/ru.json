@@ -66,6 +66,8 @@
     "code_editor_search_prev": "Предыдущее совпадение",
     "code_editor_search_next": "Следующее совпадение",
     "code_editor_search_close": "Закрыть поиск",
+    "code_editor_fold_btn": "Свернуть",
+    "code_editor_unfold_btn": "Развернуть",
 
     "drag_file_descr_1": "Перетащите файл сюда",
     "drag_file_descr_2": "или кликните по области и нажмите Ctrl+V",

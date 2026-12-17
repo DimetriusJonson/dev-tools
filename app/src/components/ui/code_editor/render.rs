@@ -4,6 +4,7 @@
 //! cheap to rebuild on every keystroke: no per-node DOM bookkeeping, just escaping and
 //! span wrapping. Everything here is pure string work, so it is unit-testable off-wasm.
 
+use super::fold::ViewLine;
 use super::highlights::LineDecor;
 use super::model::TextModel;
 use super::syntax::{Lexer, Token};
@@ -18,35 +19,110 @@ pub struct LineRender {
     pub marks: Vec<LineMark>,
 }
 
-/// Renders every line of `model` as `<div class="ce-line">…</div>` blocks.
+/// Renders every overlay line as `<div class="ce-line">…</div>` blocks.
 ///
-/// `lines` holds the per-line decoration (diff line classes, diff and search marks) and
-/// must have one entry per line of `model`; `lexer` is re-used across lines so multi-line
-/// XML comments survive.
+/// `lines` holds the per-line decoration (diff line classes, diff and search marks), one
+/// entry per line of `model`; `lexer` is re-used across lines so multi-line XML comments
+/// survive. `plan` is the fold view ([`super::fold::view_plan`]): hidden lines are lexed
+/// for state but not painted, and a [`ViewLine::Marker`] paints the fold marker. `None`
+/// paints the document as-is.
 pub fn render_lines_html(
     model: &TextModel,
     lang: &str,
     lexer: &mut Lexer,
     lines: &[LineRender],
+    plan: Option<&[ViewLine]>,
 ) -> String {
     let mut out = String::with_capacity(model.text().len() + model.line_count() * 32);
 
-    for (line_idx, line_render) in lines.iter().enumerate() {
-        let line = model.line_text(line_idx);
-        let tokens = lexer.lex_line(lang, line);
-
-        out.push_str("<div class=\"ce-line");
-        if !line_render.classes.is_empty() {
-            out.push(' ');
-            out.push_str(&line_render.classes);
+    match plan {
+        None => {
+            for (line_idx, line_render) in lines.iter().enumerate() {
+                paint_line(&mut out, model, lang, lexer, line_idx, line_render);
+            }
         }
-        out.push_str("\"><span class=\"ce-gutter\">");
-        out.push_str(&(line_idx + 1).to_string());
-        out.push_str("</span><span class=\"ce-code\">");
-        out.push_str(&render_line_content(line, &tokens, &line_render.marks));
-        out.push_str("</span></div>");
+        Some(plan) => {
+            for entry in plan {
+                match entry {
+                    ViewLine::Doc(i) => {
+                        paint_line(&mut out, model, lang, lexer, *i, &lines[*i]);
+                    }
+                    ViewLine::Hidden(i) => {
+                        // Lexed for the multi-line state, not painted.
+                        let _ = lexer.lex_line(lang, model.line_text(*i));
+                    }
+                    ViewLine::Marker => {
+                        out.push_str("<div class=\"ce-line ce-fold-line\">");
+                        out.push_str("<span class=\"ce-gutter\"></span>");
+                        out.push_str("<span class=\"ce-code ce-fold-marker\">⋯</span>");
+                        out.push_str("</div>");
+                    }
+                }
+            }
+        }
     }
 
+    out
+}
+
+/// One `<div class="ce-line">…</div>`: the gutter number and the lexed, decorated line.
+fn paint_line(
+    out: &mut String,
+    model: &TextModel,
+    lang: &str,
+    lexer: &mut Lexer,
+    line_idx: usize,
+    line_render: &LineRender,
+) {
+    let line = model.line_text(line_idx);
+    let tokens = lexer.lex_line(lang, line);
+
+    out.push_str("<div class=\"ce-line");
+    if !line_render.classes.is_empty() {
+        out.push(' ');
+        out.push_str(&line_render.classes);
+    }
+    out.push_str("\"><span class=\"ce-gutter\">");
+    out.push_str(&(line_idx + 1).to_string());
+    out.push_str("</span><span class=\"ce-code\">");
+    out.push_str(&render_line_content(line, &tokens, &line_render.marks));
+    out.push_str("</span></div>");
+}
+
+/// A fold button of the `.ce-fold-layer`: the view row it sits on (row 0 is the first
+/// painted line), the document line it folds and its collapsed state.
+pub struct FoldButton {
+    pub row: usize,
+    pub start: usize,
+    pub collapsed: bool,
+}
+
+/// Renders the fold-button layer: one absolutely positioned button per fold button row,
+/// offset by the line height through the `--ce-line-h` custom property.
+pub fn render_fold_layer(buttons: &[FoldButton], collapse_label: &str, expand_label: &str) -> String {
+    let mut out = String::with_capacity(buttons.len() * 96);
+    for button in buttons {
+        let label = if button.collapsed { expand_label } else { collapse_label };
+        let glyph = if button.collapsed { '▸' } else { '▾' };
+        out.push_str("<button type=\"button\" class=\"ce-fold-btn\" data-start=\"");
+        out.push_str(&button.start.to_string());
+        out.push_str("\" style=\"top: calc(var(--ce-line-h) * ");
+        out.push_str(&button.row.to_string());
+        out.push_str(")\" aria-label=\"");
+        out.push_str(&escape_to_string(label));
+        out.push_str("\" title=\"");
+        out.push_str(&escape_to_string(label));
+        out.push_str("\">");
+        out.push_str(&glyph.to_string());
+        out.push_str("</button>");
+    }
+    out
+}
+
+/// Escapes `text` into an owned string.
+fn escape_to_string(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    escape_into(&mut out, text);
     out
 }
 
@@ -176,7 +252,7 @@ mod tests {
     fn escapes_text() {
         let model = TextModel::new("<a> & \"x\"</a>");
         let mut lexer = Lexer::new();
-        let html = render_lines_html(&model, "text", &mut lexer, &[plain()]);
+        let html = render_lines_html(&model, "text", &mut lexer, &[plain()], None);
         assert!(html.contains("&lt;a&gt;"));
         assert!(html.contains("&amp;"));
         assert!(html.contains("&quot;x&quot;"));
@@ -186,7 +262,7 @@ mod tests {
     fn empty_line_gets_zero_width_space() {
         let model = TextModel::new("");
         let mut lexer = Lexer::new();
-        let html = render_lines_html(&model, "text", &mut lexer, &[plain()]);
+        let html = render_lines_html(&model, "text", &mut lexer, &[plain()], None);
         assert!(html.contains('\u{200B}'));
     }
 
@@ -197,13 +273,63 @@ mod tests {
         let decor: Vec<LineDecor> = vec![LineDecor::default(); model.line_count()];
         let line_renders = build_line_renders(&model, &decor);
         let mut lexer = Lexer::new();
-        let html = render_lines_html(&model, "xml", &mut lexer, &line_renders);
+        let html = render_lines_html(&model, "xml", &mut lexer, &line_renders, None);
         assert!(html.contains("<span class=\"tok-tag\">"));
         assert!(html.contains("<span class=\"tok-attr\">"));
         assert!(html.contains("<span class=\"tok-string\">"));
         // One painted line per document line (the trailing `\n` adds an empty last one).
         assert_eq!(html.matches("class=\"ce-line\"").count(), 5);
         assert!(html.contains("<span class=\"ce-gutter\">1</span>"));
+    }
+
+    #[test]
+    fn plan_paints_doc_and_marker_lines_and_skips_hidden_ones() {
+        let text = "a\nb\nc\nd";
+        let model = TextModel::new(text);
+        let decor: Vec<LineDecor> = vec![LineDecor::default(); model.line_count()];
+        let line_renders = build_line_renders(&model, &decor);
+        let plan = vec![
+            super::super::fold::ViewLine::Doc(0),
+            super::super::fold::ViewLine::Marker,
+            super::super::fold::ViewLine::Hidden(1),
+            super::super::fold::ViewLine::Doc(2),
+        ];
+        let mut lexer = Lexer::new();
+        let html = render_lines_html(&model, "text", &mut lexer, &line_renders, Some(&plan));
+        // The hidden line is not painted; the marker stands in for it.
+        assert_eq!(html.matches("class=\"ce-line").count(), 3);
+        assert!(!html.contains(">b</span>"));
+        assert!(html.contains("ce-fold-marker"));
+        assert!(html.contains(">c</span>"));
+        // The marker's gutter stays empty so the columns keep their alignment.
+        assert!(html.contains("<span class=\"ce-gutter\"></span><span class=\"ce-code ce-fold-marker\">"));
+    }
+
+    #[test]
+    fn fold_layer_positions_buttons_by_row() {
+        let buttons = vec![
+            FoldButton { row: 0, start: 1, collapsed: false },
+            super::FoldButton { row: 4, start: 4, collapsed: true },
+        ];
+        let html = render_fold_layer(&buttons, "fold", "unfold");
+        assert!(html.contains("data-start=\"1\""));
+        assert!(html.contains("style=\"top: calc(var(--ce-line-h) * 0)\""));
+        assert!(html.contains("data-start=\"4\""));
+        // Collapsed buttons offer the expand glyph and label.
+        assert!(html.contains(">▾</button>"));
+        assert!(html.contains(">▸</button>"));
+    }
+
+    #[test]
+    fn fold_layer_escapes_labels() {
+        let buttons = vec![
+            super::FoldButton { row: 0, start: 0, collapsed: false },
+            super::FoldButton { row: 1, start: 1, collapsed: true },
+        ];
+        let html = render_fold_layer(&buttons, "<fold>", "&");
+        assert!(html.contains("aria-label=\"&lt;fold&gt;\""));
+        assert!(html.contains("title=\"&amp;\""));
+        assert!(!html.contains("aria-label=\"<fold>\""));
     }
 
     #[test]
@@ -214,7 +340,7 @@ mod tests {
             classes: "ce-diff-line-added".to_owned(),
             marks: vec![(0, 2, "m1"), (3, 5, "m2")],
         }];
-        let html = render_lines_html(&model, "text", &mut lexer, &lines);
+        let html = render_lines_html(&model, "text", &mut lexer, &lines, None);
         assert!(html.contains("class=\"ce-line ce-diff-line-added\""));
         assert!(html.contains("<span class=\"m1\">he</span>"));
         assert!(html.contains("<span class=\"m2\">lo</span>"));
@@ -227,7 +353,7 @@ mod tests {
         // The mark covers the key token exactly, so the span carries both classes; the
         // quote characters are escaped in the overlay HTML.
         let lines = [LineRender { classes: String::new(), marks: vec![(1, 4, "m")] }];
-        let html = render_lines_html(&model, "json", &mut lexer, &lines);
+        let html = render_lines_html(&model, "json", &mut lexer, &lines, None);
         assert!(html.contains("<span class=\"tok-keyword m\">&quot;a&quot;</span>"));
     }
 
