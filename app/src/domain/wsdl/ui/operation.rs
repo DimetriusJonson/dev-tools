@@ -13,7 +13,7 @@ use crate::components::ui::button::{
 };
 use crate::components::ui::button_world::ButtonWorld;
 use crate::components::ui::checkbox_with_label::CheckboxWithLabel;
-use crate::components::ui::code_mirror_editor::CodeMirrorEditor;
+use crate::components::ui::code_editor::CodeEditor;
 use crate::components::ui::icon_button::{IconButton, IconButtonColor};
 use crate::components::ui::select_input::SelectInput;
 use crate::domain::wsdl::context::WsdlContext;
@@ -319,8 +319,8 @@ pub fn WsdlRequestPanel(
                         )}
                     </div>
 
-                    <div class="cm-fill min-h-0 flex-1">
-                        <CodeMirrorEditor
+                    <div class="min-h-0 flex-1">
+                        <CodeEditor
                             element_id="wsdl-request-xml".to_owned()
                             class_name="h-full".to_owned()
                             value=wsdl.xml_body.read_only()
@@ -376,8 +376,8 @@ pub fn WsdlRequestPanel(
 
                     <p class="px-3 text-[12px] text-ink-muted">{move || t_string!(i18n, vars_raw_hint).to_string()}</p>
 
-                    <div class="cm-fill min-h-0 flex-1 pb-3">
-                        <CodeMirrorEditor
+                    <div class="min-h-0 flex-1 pb-3">
+                        <CodeEditor
                             element_id="wsdl-request-raw".to_owned()
                             class_name="h-full".to_owned()
                             value=raw_text
@@ -602,8 +602,8 @@ pub fn WsdlResponsePanel(
                         </p>
                     </Show>
 
-                    <div class="cm-fill min-h-0 flex-1">
-                        <CodeMirrorEditor
+                    <div class="min-h-0 flex-1">
+                        <CodeEditor
                             element_id="wsdl-response-xml".to_owned()
                             class_name="h-full".to_owned()
                             value=display_body
@@ -654,8 +654,8 @@ pub fn WsdlResponsePanel(
                         )}
                     </div>
 
-                    <div class="cm-fill min-h-0 flex-1">
-                        <CodeMirrorEditor
+                    <div class="min-h-0 flex-1">
+                        <CodeEditor
                             element_id="wsdl-response-raw".to_owned()
                             class_name="h-full".to_owned()
                             value=raw_text

@@ -62,6 +62,11 @@
     "compare_page_identical_msg": "Стороны совпадают",
     "compare_page_summary_msg": "{{ added }} добавлено · {{ removed }} удалено · {{ changed }} изменено",
 
+    "code_editor_search_placeholder": "Поиск",
+    "code_editor_search_prev": "Предыдущее совпадение",
+    "code_editor_search_next": "Следующее совпадение",
+    "code_editor_search_close": "Закрыть поиск",
+
     "drag_file_descr_1": "Перетащите файл сюда",
     "drag_file_descr_2": "или кликните по области и нажмите Ctrl+V",
 

@@ -1,0 +1,144 @@
+//! Ranges the caller asks the editor to paint over the document.
+//!
+//! `from`/`to` are UTF-16 code unit offsets, the unit the DOM selection APIs and
+//! `crate::common::text_diff` speak. A highlight with `line: true` paints whole lines
+//! (the compare page's changed-line background), otherwise only the part of the lines the
+//! range falls into.
+
+/// A range of the document to paint, with a class from `style/tailwind.css`.
+#[derive(Clone, PartialEq)]
+pub struct EditorHighlight {
+    pub from: usize,
+    pub to: usize,
+    /// Paint the whole line(s) the range touches instead of a mark inside them.
+    pub line: bool,
+    /// A static class name (`ce-diff-line-added`, `ce-search-mark`, ...); never user text.
+    pub class: &'static str,
+}
+
+/// What one overlay line gets painted with: classes on the line box itself plus mark
+/// ranges inside it, in UTF-16 offsets relative to the start of the line.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LineDecor {
+    pub line_classes: Vec<&'static str>,
+    pub marks: Vec<(usize, usize, &'static str)>,
+}
+
+/// Splits `highlights` into the decoration of every line, in document order.
+///
+/// Ranges are clamped to the text; empty or out-of-range ones are dropped, so a stale
+/// highlight list after an edit simply paints less instead of panicking.
+pub fn split_highlights(
+    model: &super::model::TextModel,
+    highlights: &[EditorHighlight],
+) -> Vec<LineDecor> {
+    let mut per_line: Vec<LineDecor> = vec![LineDecor::default(); model.line_count()];
+
+    for highlight in highlights {
+        if highlight.class.is_empty() {
+            continue;
+        }
+
+        if highlight.line {
+            // A line highlight paints every line its range touches.
+            let last_offset = model.len_utf16().saturating_sub(1);
+            let first = model.line_at_utf16(highlight.from.min(last_offset));
+            let last = model.line_at_utf16(highlight.to.saturating_sub(1).min(last_offset));
+            for line in first..=last {
+                per_line[line].line_classes.push(highlight.class);
+            }
+            continue;
+        }
+
+        let Some((from, to)) = model.clamp_range(highlight.from, highlight.to) else {
+            continue;
+        };
+        let first = model.line_at_utf16(from);
+        let last = model.line_at_utf16(to.saturating_sub(1));
+
+        for line in first..=last {
+            let line_start = model.line_start_u16(line);
+            let line_end = model.line_end_utf16(line);
+            let mark_from = from.max(line_start);
+            let mark_to = to.min(line_end);
+            if mark_to > mark_from {
+                per_line[line].marks.push((
+                    mark_from - line_start,
+                    mark_to - line_start,
+                    highlight.class,
+                ));
+            }
+        }
+    }
+
+    per_line
+}
+
+/// Adds search match marks on top of the highlight decoration: every match gets the
+/// plain search class, the active one gets the active class.
+pub fn add_match_marks(
+    model: &super::model::TextModel,
+    matches: &[(usize, usize)],
+    active: usize,
+    decor: &mut [LineDecor],
+) {
+    for (idx, &(from, to)) in matches.iter().enumerate() {
+        let class = if idx == active { "ce-search-mark-active" } else { "ce-search-mark" };
+        let Some((from, to)) = model.clamp_range(from, to) else { continue };
+
+        let last = model.len_utf16().saturating_sub(1);
+        let first = model.line_at_utf16(from.min(last));
+        let last_line = model.line_at_utf16(to.saturating_sub(1).min(last));
+        for line in first..=last_line {
+            let line_start = model.line_start_u16(line);
+            let mark_from = from.max(line_start) - line_start;
+            let mark_to = to.min(model.line_end_utf16(line)) - line_start;
+            if mark_to > mark_from {
+                decor[line].marks.push((mark_from, mark_to, class));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn range_highlight_is_split_per_line() {
+        let model = super::super::model::TextModel::new("hello\nworld");
+        let decor = split_highlights(
+            &model,
+            &[EditorHighlight { from: 4, to: 9, line: false, class: "m" }],
+        );
+        assert_eq!(decor[0].line_classes, Vec::<&str>::new());
+        assert_eq!(decor[0].marks, vec![(4, 5, "m")]);
+        assert_eq!(decor[1].marks, vec![(0, 3, "m")]);
+    }
+
+    #[test]
+    fn line_highlight_paints_whole_lines() {
+        let model = super::super::model::TextModel::new("one\ntwo\nthree");
+        let decor = split_highlights(
+            &model,
+            &[EditorHighlight { from: 4, to: 9, line: true, class: "ce-diff-line-added" }],
+        );
+        assert_eq!(decor[0].line_classes, Vec::<&str>::new());
+        assert_eq!(decor[1].line_classes, vec!["ce-diff-line-added"]);
+        assert_eq!(decor[2].line_classes, vec!["ce-diff-line-added"]);
+        assert!(decor[1].marks.is_empty());
+    }
+
+    #[test]
+    fn out_of_range_and_empty_highlights_are_dropped() {
+        let model = super::super::model::TextModel::new("ab");
+        let decor = split_highlights(
+            &model,
+            &[
+                EditorHighlight { from: 50, to: 99, line: false, class: "m" },
+                EditorHighlight { from: 2, to: 2, line: false, class: "m" },
+            ],
+        );
+        assert_eq!(decor, vec![LineDecor::default()]);
+    }
+}

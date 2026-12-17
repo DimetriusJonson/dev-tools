@@ -4,7 +4,7 @@ use crate::common::ui_utils::copy_to_clipboard;
 use crate::common::xml_processor::{escape_xml, format_xml};
 use crate::components::layout::message_banner::{Messages, show_error, show_info};
 use crate::components::layout::tabs::{TabItem, Tabs};
-use crate::components::ui::code_mirror_editor::CodeMirrorEditor;
+use crate::components::ui::code_editor::CodeEditor;
 use crate::components::ui::icon_button::{IconButton, IconButtonColor};
 use crate::domain::rest_client::model::request_params::RequestParams;
 use crate::domain::rest_client::model::request_result::RequestResult;
@@ -283,8 +283,8 @@ pub fn RequestResultPanel(
                             </IconButton>
                         </div>
                     </div>
-                    <div class="cm-fill relative min-h-0 w-full min-w-0 flex-1">
-                        <CodeMirrorEditor
+                    <div class="relative min-h-0 w-full min-w-0 flex-1">
+                        <CodeEditor
                             element_id="response-body-code-editor".to_owned()
                             class_name="h-full".to_owned()
                             lang=request_result.read_untracked().lang()

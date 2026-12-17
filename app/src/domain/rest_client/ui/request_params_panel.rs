@@ -4,7 +4,7 @@ use crate::common::xml_processor::format_xml;
 use crate::components::layout::drag_splitter::DragSplitter;
 use crate::components::layout::message_banner::{Messages, show_error};
 use crate::components::layout::tabs::{TabItem, Tabs};
-use crate::components::ui::code_mirror_editor::CodeMirrorEditor;
+use crate::components::ui::code_editor::CodeEditor;
 use crate::components::ui::icon_button::{IconButton, IconButtonColor};
 use crate::domain::rest_client::model::request_body_kind::RequestBodyKind;
 use crate::domain::rest_client::model::request_params::RequestParams;
@@ -155,8 +155,8 @@ pub fn RequestParamsPanel(
                         TabItem::new(t_string!(i18n, rest_client_multipart_tab), RequestBodyKind::Multipart.content_type(), tab_body_multipart_ref),
                     ] />
 
-                <div id="code_editor" node_ref=tab_body_text_ref class="group cm-fill relative flex-1">
-                    <CodeMirrorEditor
+                <div id="code_editor" node_ref=tab_body_text_ref class="group relative flex-1">
+                    <CodeEditor
                         element_id="request-body-code-editor".to_owned()
                         class_name="h-full".to_owned()
                         lang=body_lang

@@ -17,7 +17,7 @@ use crate::common::ui_utils::{copy_to_clipboard, is_dev_tools_site};
 use crate::components::layout::message_banner::{Messages, show_error, show_info};
 use crate::components::layout::tabs::{TabItem, Tabs};
 use crate::components::ui::button::{Button, ButtonWidth};
-use crate::components::ui::code_mirror_editor::CodeMirrorEditor;
+use crate::components::ui::code_editor::CodeEditor;
 use crate::components::ui::drag_file::DragFile;
 use crate::components::ui::file_input::FileInput;
 use crate::components::ui::select_input::{SelectInput, SelectTextSize};
@@ -351,7 +351,7 @@ pub fn ShareFileUploadPage() -> impl IntoView {
                         </div>
 
                         <div class="min-h-40 flex-1 overflow-hidden rounded-lg border border-line bg-surface">
-                            <CodeMirrorEditor
+                            <CodeEditor
                                 element_id="share-file-content-editor".to_owned()
                                 class_name="h-full".to_owned()
                                 placeholder=Box::new(

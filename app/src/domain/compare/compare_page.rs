@@ -4,7 +4,7 @@ use crate::common::indexed_local_store::{
 use crate::common::text_diff::{DiffHighlight, diff_texts};
 use crate::components::layout::message_banner::{Messages, show_error};
 use crate::components::ui::button::{Button, ButtonHeight, ButtonWidth};
-use crate::components::ui::code_mirror_editor::{CodeMirrorEditor, EditorHighlight};
+use crate::components::ui::code_editor::{CodeEditor, EditorHighlight};
 use crate::components::ui::icon_button::{IconButton, IconButtonColor, IconButtonSize};
 use crate::i18n::*;
 use leptos::ev::MouseEvent;
@@ -17,10 +17,10 @@ const STORE_ID: &str = "1";
 const LEFT_PROP: &str = "text1";
 const RIGHT_PROP: &str = "text2";
 
-const ADDED_LINE_CLASS: &str = "cm-diff-line-added";
-const ADDED_MARK_CLASS: &str = "cm-diff-mark-added";
-const REMOVED_LINE_CLASS: &str = "cm-diff-line-removed";
-const REMOVED_MARK_CLASS: &str = "cm-diff-mark-removed";
+const ADDED_LINE_CLASS: &str = "ce-diff-line-added";
+const ADDED_MARK_CLASS: &str = "ce-diff-mark-added";
+const REMOVED_LINE_CLASS: &str = "ce-diff-line-removed";
+const REMOVED_MARK_CLASS: &str = "ce-diff-mark-removed";
 
 #[component]
 pub fn ComparePage() -> impl IntoView {
@@ -150,10 +150,10 @@ pub fn ComparePage() -> impl IntoView {
 
     view! {
         <div class="flex-1 flex flex-col md:grid md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)] gap-3 px-3 pb-3 pt-3 text-[15px]">
-            <section class="cm-fill h-[40dvh] md:h-full min-h-0 overflow-hidden rounded-lg border border-line bg-surface shadow-panel"
+            <section class="h-[40dvh] md:h-full min-h-0 overflow-hidden rounded-lg border border-line bg-surface shadow-panel"
                 aria-label=move || t_string!(i18n, compare_page_source_tab).to_string()
             >
-                <CodeMirrorEditor
+                <CodeEditor
                     element_id="compare-left-code-editor".to_owned()
                     class_name="h-full".to_owned()
                     placeholder=Box::new(move || t_display!(i18n, compare_page_text1_placeholder).to_string())
@@ -201,10 +201,10 @@ pub fn ComparePage() -> impl IntoView {
                 </Show>
             </div>
 
-            <section class="cm-fill h-[40dvh] md:h-full min-h-0 overflow-hidden rounded-lg border border-line bg-surface shadow-panel"
+            <section class="h-[40dvh] md:h-full min-h-0 overflow-hidden rounded-lg border border-line bg-surface shadow-panel"
                 aria-label=move || t_string!(i18n, compare_page_result_tab).to_string()
             >
-                <CodeMirrorEditor
+                <CodeEditor
                     element_id="compare-right-code-editor".to_owned()
                     class_name="h-full".to_owned()
                     placeholder=Box::new(move || t_display!(i18n, compare_page_text2_placeholder).to_string())

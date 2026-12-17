@@ -31,8 +31,7 @@
       "icons/128x128@2x.png"
     ],
     "resources": [
-      "../site/pkg/",
-      "../site/codemirror.min.js"
+      "../site/pkg/"
     ],
     "windows": {
       "digestAlgorithm": "sha256",

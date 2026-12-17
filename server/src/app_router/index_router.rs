@@ -48,8 +48,6 @@ fn shell(options: LeptosOptions) -> impl IntoView {
                 <script inner_html=THEME_SCRIPT.to_owned()></script>
                 <link rel="manifest" href="/manifest.json"/>
                 <link rel="stylesheet" href="/pkg/dev_tools.css"/>
-
-                <script src="/codemirror.min.js"></script>
             </head>
             <body>
                 <div class="flex flex-col items-center justify-center min-h-screen w-full">

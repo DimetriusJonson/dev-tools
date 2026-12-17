@@ -16,7 +16,7 @@ use crate::components::layout::drag_splitter::DragSplitter;
 use crate::components::layout::message_banner::{Messages, show_error, show_info};
 use crate::components::ui::button::{Button, ButtonHeight, ButtonLabel, ButtonWidth};
 use crate::components::ui::checkbox_with_label::CheckboxWithLabel;
-use crate::components::ui::code_mirror_editor::CodeMirrorEditor;
+use crate::components::ui::code_editor::CodeEditor;
 use crate::components::ui::file_input::FileInput;
 use crate::components::ui::icon_button::{IconButton, IconButtonColor, IconButtonSize};
 use crate::components::ui::select_input::{SelectInput, SelectTextSize};
@@ -263,7 +263,7 @@ pub fn FormatPage(
         <div class="flex min-h-0 flex-1 flex-col gap-3 px-3 pb-3 pt-3 text-[15px] md:flex-row">
             // LEFT SIDE
             <div node_ref=left_panel_ref class="sm:flex-none flex min-h-0 flex-col md:flex-row gap-3 h-[29dvh] md:h-full">
-                <section class="cm-fill flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-line bg-surface shadow-panel">
+                <section class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-line bg-surface shadow-panel">
                     <div class="flex h-11 shrink-0 items-center gap-2 px-3">
                         <div class="min-w-0 flex-1">
                             <FileInput node_ref=file_input_ref />
@@ -292,7 +292,7 @@ pub fn FormatPage(
                     </div>
 
                     <div class="min-h-0 flex-1">
-                        <CodeMirrorEditor
+                        <CodeEditor
                             element_id=format!("{}-src-code-editor", name)
                             class_name="h-full".to_owned()
                             placeholder=Box::new(move || src_placeholder_memo.get())
@@ -373,7 +373,7 @@ pub fn FormatPage(
 
             // RIGHT SIDE
             <div node_ref=right_panel_ref class="flex min-h-0 flex-col h-[35dvh] md:h-full">
-                <section class="cm-fill flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-line bg-surface shadow-panel">
+                <section class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-line bg-surface shadow-panel">
                     <div class="flex h-11 shrink-0 items-center justify-end gap-1.5 px-3">
                         <IconButton
                             label=move || t_string!(i18n, share_file_btn_label).to_owned()
@@ -409,7 +409,7 @@ pub fn FormatPage(
                     </div>
 
                     <div class="min-h-0 flex-1">
-                        <CodeMirrorEditor
+                        <CodeEditor
                             element_id=format!("{}-code-editor", name)
                             class_name="h-full".to_owned()
                             lang=code_lang.read_only()

@@ -1,6 +1,6 @@
 //! Line diff of two texts with the ranges a code editor needs to paint them.
 //!
-//! Every offset here is counted in UTF-16 code units, because that is what CodeMirror
+//! Every offset here is counted in UTF-16 code units, because that is what the editor
 //! counts: a byte offset from Rust would place the marks wrong in any text with non-ASCII
 //! characters.
 

@@ -1,0 +1,19 @@
+//! A native code editor: a transparent textarea over a painted overlay, with syntax
+//! highlighting, a line gutter, diff marks and in-editor search.
+//!
+//! The public surface is [`CodeEditor`] (same props contract as the old CodeMirror
+//! component) and [`EditorHighlight`], the ranges a caller paints over the text. The
+//! inner modules are pure and unit-tested off-wasm: `model` (text + line index),
+//! `highlights` (decoration splitting), `search` (match finding), `syntax` (lexers) and
+//! `render` (overlay HTML). `controller` glues them to the DOM.
+
+mod component;
+mod controller;
+mod highlights;
+mod model;
+mod render;
+mod search;
+mod syntax;
+
+pub use component::CodeEditor;
+pub use highlights::EditorHighlight;

@@ -8,7 +8,7 @@ use crate::common::ui_utils::save_file_to_disk;
 use crate::components::layout::message_banner::{Messages, show_error, show_info};
 use crate::components::ui::button::{Button, ButtonWidth};
 use crate::components::ui::button_link::{ButtonLink, ButtonLinkColor, ButtonLinkWidth};
-use crate::components::ui::code_mirror_editor::CodeMirrorEditor;
+use crate::components::ui::code_editor::CodeEditor;
 use crate::i18n::*;
 
 #[component]
@@ -140,8 +140,8 @@ pub fn ShareFileViewPage() -> impl IntoView {
                                     <span class="shrink-0">{t_string!(i18n, loading_progress)}</span>
                                 </Show>
                             </div>
-                            <div class="cm-fill min-h-0 flex-1">
-                                <CodeMirrorEditor
+                            <div class="min-h-0 flex-1">
+                                <CodeEditor
                                     element_id="text-code-editor".to_owned()
                                     class_name="h-full".to_owned()
                                     lang=code_lang

@@ -85,8 +85,8 @@ jobs:
             . -> target
             src-tauri -> target
 
-      # No `npm install` here: cargo-leptos drives its own Tailwind binary and
-      # `public/codemirror.min.js` is committed, so tauri-action only needs its global CLI.
+      # No `npm install` here: cargo-leptos drives its own Tailwind binary, so
+      # tauri-action only needs its global CLI.
       - uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -63,6 +63,11 @@
     "compare_page_identical_msg": "The two sides are identical",
     "compare_page_summary_msg": "{{ added }} added · {{ removed }} removed · {{ changed }} changed",
 
+    "code_editor_search_placeholder": "Search",
+    "code_editor_search_prev": "Previous match",
+    "code_editor_search_next": "Next match",
+    "code_editor_search_close": "Close search",
+
     "drag_file_descr_1": "Drag and drop file here",
     "drag_file_descr_2": "or click on the area and press Ctrl+V",
 

@@ -4,12 +4,11 @@ Leptos 0.8 + Axum + Tauri workspace, Rust edition 2024.
 
 ## Layout
 
-- `app/` — all Leptos UI, components, domain pages, i18n. Routes live in `app/src/app.rs`.
+- `app/` — native Rust UI (Leptos components, domain pages, i18n); the code editor is native Rust under `app/src/components/ui/code_editor/`. Routes live in `app/src/app.rs`.
 - `frontend/` — WASM entrypoint only: `hydrate()` mounts `app::app::App`.
 - `server/` — Axum server, REST/file APIs, static shell. `db` feature is on by default.
 - `model/` — DTOs/constants shared by `app` and `server`.
 - `src-tauri/` — desktop shell; embeds `server` with `default-features = false`.
-- `codemirror/` — JS source; bundles to committed `public/codemirror.min.js`.
 
 No SSR: `server/src/app_router/index_router.rs` returns a static loading shell and the client mounts the app. Do not add `#[server]` code expecting SSR/hydration.
 
@@ -29,7 +28,6 @@ No SSR: `server/src/app_router/index_router.rs` returns a static loading shell a
 - Frontend-only release: `cargo leptos build --frontend-only --release`.
 - Focused checks: `cargo check -p server`, `cargo check -p app --target wasm32-unknown-unknown`, `cargo check -p model`.
 - `cargo test -p model` covers the template scanner in `model/src/global_vars.rs`, the updater DTOs, and `model/tests/route_parity.rs` (app routes vs `leptos_paths`); the app has no test suite.
-- Rebuild editor bundle after editing `codemirror/index.js`: `cd codemirror && npm install && npm run build` (writes the committed `public/codemirror.min.js`).
 
 ## Server / environment
 
