@@ -150,7 +150,12 @@ impl EditorController {
                     collapsed: state.folds.iter().any(|f| f.start == start && f.collapsed),
                 })
                 .collect();
-            render::render_fold_layer(&buttons, &state.fold_labels.0, &state.fold_labels.1)
+            render::render_fold_layer(
+                &buttons,
+                &state.fold_labels.0,
+                &state.fold_labels.1,
+                state.model.line_count(),
+            )
         };
         if let Some(layer) = self.fold_layer_ref.get_untracked() {
             layer.set_inner_html(&fold_layer_html);
@@ -196,11 +201,18 @@ impl EditorController {
         }
         if let Some(textarea) = self.textarea_ref.get_untracked() {
             let state = self.state.lock().unwrap();
-            if let Some(view) = fold::project(&state.model, &state.folds) {
-                let _ = textarea.set_value(&view);
-            }
+            // Unfolding the last fold makes `project` return `None`; then the document text
+            // stands as the view — restore it, otherwise the textarea would keep the
+            // collapsed view with its marker line.
+            let view = fold::project(&state.model, &state.folds)
+                .unwrap_or_else(|| state.model.text().to_owned());
+            let _ = textarea.set_value(&view);
         }
         self.render();
+        // Swapping the value reflows the textarea's scroll range and re-rendering the fold
+        // layer resets the layer's scroll, and neither fires a `scroll` event, so copy the
+        // scroll position back onto the layers here.
+        self.sync_scroll();
         true
     }
 

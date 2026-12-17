@@ -98,9 +98,17 @@ pub struct FoldButton {
 }
 
 /// Renders the fold-button layer: one absolutely positioned button per fold button row,
-/// offset by the line height through the `--ce-line-h` custom property.
-pub fn render_fold_layer(buttons: &[FoldButton], collapse_label: &str, expand_label: &str) -> String {
-    let mut out = String::with_capacity(buttons.len() * 96);
+/// offset by the line height through the `--ce-line-h` custom property, plus a sizer whose
+/// height matches the document so the layer scrolls in lockstep with the textarea — without
+/// it the layer's scroll range ends at the last button and the buttons drift over the wrong
+/// lines once the textarea is scrolled past that point.
+pub fn render_fold_layer(
+    buttons: &[FoldButton],
+    collapse_label: &str,
+    expand_label: &str,
+    line_count: usize,
+) -> String {
+    let mut out = String::with_capacity(buttons.len() * 96 + 64);
     for button in buttons {
         let label = if button.collapsed { expand_label } else { collapse_label };
         let glyph = if button.collapsed { '▸' } else { '▾' };
@@ -116,6 +124,11 @@ pub fn render_fold_layer(buttons: &[FoldButton], collapse_label: &str, expand_la
         out.push_str(&glyph.to_string());
         out.push_str("</button>");
     }
+    // The sizer gives the layer the document's full scrollable height; the buttons are
+    // absolutely positioned and would otherwise leave the layer shorter than the text.
+    out.push_str("<div style=\"height: calc(var(--ce-line-h) * ");
+    out.push_str(&line_count.to_string());
+    out.push_str(")\"></div>");
     out
 }
 
@@ -311,13 +324,15 @@ mod tests {
             FoldButton { row: 0, start: 1, collapsed: false },
             super::FoldButton { row: 4, start: 4, collapsed: true },
         ];
-        let html = render_fold_layer(&buttons, "fold", "unfold");
+        let html = render_fold_layer(&buttons, "fold", "unfold", 10);
         assert!(html.contains("data-start=\"1\""));
         assert!(html.contains("style=\"top: calc(var(--ce-line-h) * 0)\""));
         assert!(html.contains("data-start=\"4\""));
         // Collapsed buttons offer the expand glyph and label.
         assert!(html.contains(">▾</button>"));
         assert!(html.contains(">▸</button>"));
+        // The sizer spans the document so the layer scrolls with the textarea.
+        assert!(html.contains("style=\"height: calc(var(--ce-line-h) * 10)\""));
     }
 
     #[test]
@@ -326,7 +341,7 @@ mod tests {
             super::FoldButton { row: 0, start: 0, collapsed: false },
             super::FoldButton { row: 1, start: 1, collapsed: true },
         ];
-        let html = render_fold_layer(&buttons, "<fold>", "&");
+        let html = render_fold_layer(&buttons, "<fold>", "&", 5);
         assert!(html.contains("aria-label=\"&lt;fold&gt;\""));
         assert!(html.contains("title=\"&amp;\""));
         assert!(!html.contains("aria-label=\"<fold>\""));
