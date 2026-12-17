@@ -179,6 +179,7 @@ impl EditorController {
             plan.as_deref(),
         );
         lines_el.set_inner_html(&html);
+        self.align_overlay();
         state.painted = true;
     }
 
@@ -242,9 +243,40 @@ impl EditorController {
         self.render();
     }
 
+    /// Height of the textarea's horizontal scrollbar in px, or 0 while the content fits.
+    /// The textarea has no bottom border or padding, so the difference between the root's
+    /// and the textarea's client height is exactly the scrollbar.
+    fn scrollbar_height(&self) -> i32 {
+        let (Some(root), Some(textarea)) = (
+            self.root_ref.get_untracked(),
+            self.textarea_ref.get_untracked(),
+        ) else {
+            return 0;
+        };
+        (root.client_height() as i32 - textarea.client_height()).max(0)
+    }
+
+    /// The overlay layers span the whole root (`inset: 0`), so while the textarea shows a
+    /// horizontal scrollbar they reach under it and the last line is painted under the
+    /// scrollbar. Trimming the layers by the scrollbar's height keeps the painted view
+    /// equal to the textarea's content box.
+    fn align_overlay(&self) {
+        let bar = self.scrollbar_height();
+        let layers =
+            [self.lines_ref.get_untracked(), self.fold_layer_ref.get_untracked()];
+        for layer in layers.into_iter().flatten() {
+            if bar > 0 {
+                let _ = layer.style().set_property("bottom", &format!("{bar}px"));
+            } else {
+                let _ = layer.style().remove_property("bottom");
+            }
+        }
+    }
+
     /// Copies the textarea's scroll position to the overlay, so the painted lines travel
     /// with the caret's viewport.
     pub fn sync_scroll(&self) {
+        self.align_overlay();
         let (Some(textarea), Some(lines), Some(layer)) = (
             self.textarea_ref.get_untracked(),
             self.lines_ref.get_untracked(),
