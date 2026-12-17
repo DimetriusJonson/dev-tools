@@ -215,8 +215,9 @@ pub fn CodeEditor(
 
     // The textarea's value is the collapsed view: a copy or cut taken from it would
     // carry the marker lines and drop the hidden lines. Both handlers replace the
-    // clipboard content with the source text of the selection; with nothing collapsed
-    // they leave the browser's default alone.
+    // clipboard content with the source text of the selection and cancel the default,
+    // which would copy the view text; with nothing collapsed they leave the browser's
+    // default alone.
     let on_copy = {
         let state = state.clone();
         move |ev: ClipboardEvent| {
@@ -227,6 +228,9 @@ pub fn CodeEditor(
             ) else {
                 return;
             };
+            if start == end {
+                return; // no selection: a copy must not clear the clipboard
+            }
             let doc = {
                 let state = state.lock().unwrap();
                 fold::selection_text(&state.model, &state.folds, start as usize, end as usize)
@@ -234,6 +238,43 @@ pub fn CodeEditor(
             let Some(doc) = doc else { return };
             if let Some(data) = ev.clipboard_data() {
                 let _ = data.set_data("text/plain", &doc);
+                ev.prevent_default();
+            }
+        }
+    };
+
+    // A cut also removes the selection: the default is cancelled, so the view's selected
+    // range is removed here and the input funnel maps the edited view back to the
+    // document (the same funnel a keystroke goes through).
+    let on_cut = {
+        let state = state.clone();
+        move |ev: ClipboardEvent| {
+            let Some(textarea) = textarea_ref.get_untracked() else { return };
+            let (Some(start), Some(end)) = (
+                textarea.selection_start().ok().flatten(),
+                textarea.selection_end().ok().flatten(),
+            ) else {
+                return;
+            };
+            if start == end {
+                return;
+            }
+            let doc = {
+                let state = state.lock().unwrap();
+                fold::selection_text(&state.model, &state.folds, start as usize, end as usize)
+            };
+            let Some(data) = ev.clipboard_data() else { return };
+            let Some(doc) = doc else {
+                // Nothing collapsed: the default cut is already correct.
+                return;
+            };
+            let _ = data.set_data("text/plain", &doc);
+            ev.prevent_default();
+            let value = textarea.value();
+            let next = fold::remove_view_range(&value, start as usize, end as usize);
+            let _ = textarea.set_value(&next);
+            if let Ok(input) = web_sys::Event::new("input") {
+                let _ = textarea.dispatch_event(&input);
             }
         }
     };
@@ -360,8 +401,8 @@ pub fn CodeEditor(
                     }
                 }
                 on:scroll=on_scroll
-                on:copy=on_copy.clone()
-                on:cut=on_copy
+                on:copy=on_copy
+                on:cut=on_cut
                 on:keydown=on_keydown
             />
 

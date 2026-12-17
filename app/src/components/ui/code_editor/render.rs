@@ -4,6 +4,7 @@
 //! cheap to rebuild on every keystroke: no per-node DOM bookkeeping, just escaping and
 //! span wrapping. Everything here is pure string work, so it is unit-testable off-wasm.
 
+use super::fold;
 use super::fold::ViewLine;
 use super::highlights::LineDecor;
 use super::model::TextModel;
@@ -24,8 +25,8 @@ pub struct LineRender {
 /// `lines` holds the per-line decoration (diff line classes, diff and search marks), one
 /// entry per line of `model`; `lexer` is re-used across lines so multi-line XML comments
 /// survive. `plan` is the fold view ([`super::fold::view_plan`]): hidden lines are lexed
-/// for state but not painted, and a [`ViewLine::Marker`] paints the fold marker. `None`
-/// paints the document as-is.
+/// for state but not painted, and a [`ViewLine::Marker`] paints the fold's single row —
+/// its start line, a grey `...` and the closing tag. `None` paints the document as-is.
 pub fn render_lines_html(
     model: &TextModel,
     lang: &str,
@@ -51,11 +52,18 @@ pub fn render_lines_html(
                         // Lexed for the multi-line state, not painted.
                         let _ = lexer.lex_line(lang, model.line_text(*i));
                     }
-                    ViewLine::Marker => {
-                        out.push_str("<div class=\"ce-line ce-fold-line\">");
-                        out.push_str("<span class=\"ce-gutter\"></span>");
-                        out.push_str("<span class=\"ce-code ce-fold-marker\">⋯</span>");
-                        out.push_str("</div>");
+                    ViewLine::Marker(start, _) => {
+                        // The fold's one row: the start line's painted content, then the
+                        // grey ellipsis and the closing tag in the tag colour.
+                        let mut suffix = String::from("<span class=\"ce-fold-marker\">...</span>");
+                        if let Some(close) = fold::close_tag(model.line_text(*start)) {
+                            suffix.push_str("<span class=\"");
+                            suffix.push_str(super::syntax::CLS_TAG);
+                            suffix.push_str("\">");
+                            suffix.push_str(&escape_to_string(&close));
+                            suffix.push_str("</span>");
+                        }
+                        paint_line_with(&mut out, model, lang, lexer, *start, &lines[*start], &suffix);
                     }
                 }
             }
@@ -74,6 +82,20 @@ fn paint_line(
     line_idx: usize,
     line_render: &LineRender,
 ) {
+    paint_line_with(out, model, lang, lexer, line_idx, line_render, "");
+}
+
+/// [`paint_line`] with `suffix` HTML appended inside the line's code span — the fold
+/// marker's ellipsis and closing tag ride the start line's row.
+fn paint_line_with(
+    out: &mut String,
+    model: &TextModel,
+    lang: &str,
+    lexer: &mut Lexer,
+    line_idx: usize,
+    line_render: &LineRender,
+    suffix: &str,
+) {
     let line = model.line_text(line_idx);
     let tokens = lexer.lex_line(lang, line);
 
@@ -86,6 +108,7 @@ fn paint_line(
     out.push_str(&(line_idx + 1).to_string());
     out.push_str("</span><span class=\"ce-code\">");
     out.push_str(&render_line_content(line, &tokens, &line_render.marks));
+    out.push_str(suffix);
     out.push_str("</span></div>");
 }
 
@@ -296,26 +319,24 @@ mod tests {
     }
 
     #[test]
-    fn plan_paints_doc_and_marker_lines_and_skips_hidden_ones() {
-        let text = "a\nb\nc\nd";
+    fn plan_paints_the_fold_as_one_row_with_the_closing_tag() {
+        let text = "<root>\n  hidden\n</root>";
         let model = TextModel::new(text);
         let decor: Vec<LineDecor> = vec![LineDecor::default(); model.line_count()];
         let line_renders = build_line_renders(&model, &decor);
         let plan = vec![
-            super::super::fold::ViewLine::Doc(0),
-            super::super::fold::ViewLine::Marker,
+            super::super::fold::ViewLine::Marker(0, 2),
             super::super::fold::ViewLine::Hidden(1),
-            super::super::fold::ViewLine::Doc(2),
+            super::super::fold::ViewLine::Hidden(2),
         ];
         let mut lexer = Lexer::new();
-        let html = render_lines_html(&model, "text", &mut lexer, &line_renders, Some(&plan));
-        // The hidden line is not painted; the marker stands in for it.
-        assert_eq!(html.matches("class=\"ce-line").count(), 3);
-        assert!(!html.contains(">b</span>"));
-        assert!(html.contains("ce-fold-marker"));
-        assert!(html.contains(">c</span>"));
-        // The marker's gutter stays empty so the columns keep their alignment.
-        assert!(html.contains("<span class=\"ce-gutter\"></span><span class=\"ce-code ce-fold-marker\">"));
+        let html = render_lines_html(&model, "xml", &mut lexer, &line_renders, Some(&plan));
+        // One painted row for the whole fold: the hidden line never reaches the overlay.
+        assert_eq!(html.matches("class=\"ce-line").count(), 1);
+        assert!(!html.contains("hidden"));
+        // The row carries the start line, the grey ellipsis and the closing tag.
+        assert!(html.contains("<span class=\"ce-fold-marker\">...</span>"));
+        assert!(html.contains("<span class=\"tok-tag\">&lt;/root&gt;</span>"));
     }
 
     #[test]

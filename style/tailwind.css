@@ -479,10 +479,12 @@ html[data-theme="dark"] {
 
 .ce-fold-btn:hover {
   color: var(--text);
-  background: var(--panel-bg-hover);
+  /* Translucent: the button covers the gutter, and an opaque fill would hide the
+     line number painted underneath it. */
+  background: color-mix(in srgb, var(--panel-bg-hover) 55%, transparent);
 }
 
-/* The marker line stands in for the hidden lines of a collapsed fold. */
+/* The ellipsis between a collapsed fold's tags: the only grey part of its row. */
 .ce-fold-marker {
   color: var(--text-disabled);
 }

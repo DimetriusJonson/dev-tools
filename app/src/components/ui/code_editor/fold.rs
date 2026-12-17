@@ -100,17 +100,21 @@ fn visible_collapsed(folds: &[Fold]) -> Vec<&Fold> {
 // --------------------------------------------------------------------------- projection
 
 /// One entry of the overlay plan: a painted document line, a line hidden by a collapsed
-/// fold (lexed for state, not painted), or the marker line standing in for hidden lines.
+/// fold (lexed for state, not painted), or the marker line standing in for a collapsed
+/// fold's start and hidden lines — one painted row for the whole fold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ViewLine {
     Doc(usize),
     Hidden(usize),
-    Marker,
+    /// The fold's start and end line: the marker paints the start line, an ellipsis and
+    /// the closing tag in its single row.
+    Marker(usize, usize),
 }
 
-/// The overlay plan for `folds`: every document line, hidden lines of collapsed folds as
-/// [`ViewLine::Hidden`], and a [`ViewLine::Marker`] after each visible collapsed fold's
-/// start line. Returns `None` when nothing is collapsed (the view is the document).
+/// The overlay plan for `folds`: a [`ViewLine::Marker`] replaces each visible collapsed
+/// fold's lines with its single row, the fold's other lines become [`ViewLine::Hidden`]
+/// (lexed for state, not painted), every other line is [`ViewLine::Doc`]. Returns `None`
+/// when nothing is collapsed (the view is the document).
 pub fn view_plan(folds: &[Fold], line_count: usize) -> Option<Vec<ViewLine>> {
     if !any_collapsed(folds) {
         return None;
@@ -118,15 +122,14 @@ pub fn view_plan(folds: &[Fold], line_count: usize) -> Option<Vec<ViewLine>> {
     let mut plan = Vec::with_capacity(line_count);
     let mut i = 0usize;
     while i < line_count {
-        let fold = fold_at(folds, i).filter(|f| f.collapsed);
-        plan.push(ViewLine::Doc(i));
-        if let Some(fold) = fold {
-            plan.push(ViewLine::Marker);
+        if let Some(fold) = fold_at(folds, i).filter(|f| f.collapsed) {
+            plan.push(ViewLine::Marker(fold.start, fold.end));
             for hidden in fold.hidden() {
                 plan.push(ViewLine::Hidden(hidden));
             }
             i = fold.end + 1;
         } else {
+            plan.push(ViewLine::Doc(i));
             i += 1;
         }
     }
@@ -150,7 +153,7 @@ pub fn fold_rows(folds: &[Fold], line_count: usize) -> Vec<(usize, usize)> {
         if let Some(fold) = fold_at(folds, i) {
             rows.push((row, fold.start));
             if fold.collapsed {
-                row += 2; // the start line and its marker line
+                row += 1; // the fold's single marker row
                 i = fold.end + 1;
             } else {
                 row += 1;
@@ -179,7 +182,7 @@ pub fn project(model: &TextModel, folds: &[Fold]) -> Option<String> {
                 first = false;
                 out.push_str(model.line_text(i));
             }
-            ViewLine::Marker => {
+            ViewLine::Marker(..) => {
                 if !first {
                     out.push('\n');
                 }
@@ -214,7 +217,8 @@ pub fn expand(model: &TextModel, folds: &[Fold], view: &str) -> Option<String> {
         if line == MARKER_LINE {
             let fold = collapsed[next];
             next += 1;
-            for hidden in (fold.start + 1)..=fold.end {
+            // The marker stands for the whole fold: its start line and the hidden lines.
+            for hidden in fold.start..=fold.end {
                 if !first {
                     out.push('\n');
                 }
@@ -251,7 +255,7 @@ pub fn selection_text(model: &TextModel, folds: &[Fold], start: usize, end: usiz
         .iter()
         .map(|entry| match entry {
             ViewLine::Doc(i) => model.line_text(*i).encode_utf16().count(),
-            ViewLine::Marker => 1,
+            ViewLine::Marker(..) => 1,
             ViewLine::Hidden(_) => 0,
         })
         .sum::<usize>()
@@ -262,11 +266,9 @@ pub fn selection_text(model: &TextModel, folds: &[Fold], start: usize, end: usiz
 
     let mut out: Vec<&str> = Vec::new();
     let mut offset = 0usize; // the UTF-16 offset of the current view line's first char
-    let mut fold_start = usize::MAX; // the start line the next marker belongs to
     for entry in plan {
         match entry {
             ViewLine::Doc(i) => {
-                fold_start = i;
                 let text = model.line_text(i);
                 let width = text_width(text);
                 if offset < end && start < offset + width {
@@ -276,12 +278,11 @@ pub fn selection_text(model: &TextModel, folds: &[Fold], start: usize, end: usiz
                 }
                 offset += width + 1; // the content and its line break
             }
-            ViewLine::Marker => {
-                if offset < end && start < offset + 1 && fold_start != usize::MAX {
-                    if let Some(fold) = fold_at(folds, fold_start) {
-                        for hidden in fold.hidden() {
-                            out.push(model.line_text(hidden));
-                        }
+            ViewLine::Marker(line_start, line_end) => {
+                if offset < end && start < offset + 1 {
+                    // The marker stands for the whole fold: start line and hidden lines.
+                    for line in line_start..=line_end {
+                        out.push(model.line_text(line));
                     }
                 }
                 offset += 2; // the marker char and its line break
@@ -290,6 +291,37 @@ pub fn selection_text(model: &TextModel, folds: &[Fold], start: usize, end: usiz
         }
     }
     Some(out.join("\n"))
+}
+
+/// The `start..end` UTF-16 code unit range of `text` removed; offsets clamp to the text's
+/// ends and may be given in either order. A cut cancels the browser's default removal, so
+/// the collapsed view is edited here instead.
+pub fn remove_view_range(text: &str, start: usize, end: usize) -> String {
+    let (from, to) = (start.min(end), end.max(start));
+    let from_byte = utf16_to_byte(text, from);
+    let to_byte = utf16_to_byte(text, to);
+    let mut out = String::with_capacity(text.len());
+    out.push_str(&text[..from_byte]);
+    out.push_str(&text[to_byte..]);
+    out
+}
+
+/// The closing tag of `line`'s first opening tag — `</a>` — or `None` when the line
+/// carries no opening tag (a JSON object fold, a comment, malformed input). The marker
+/// row paints it after the ellipsis, in the tag colour.
+pub fn close_tag(line: &str) -> Option<String> {
+    for (pos, ch) in line.char_indices() {
+        if ch != '<' {
+            continue;
+        }
+        if let Some((Some(_), name, false, _)) = scan_tag(line, pos) {
+            if name.is_empty() {
+                continue; // not a tag: a comment, a PI, a doctype
+            }
+            return Some(format!("</{name}>"));
+        }
+    }
+    None
 }
 
 /// The UTF-16 code unit width of `text`.
@@ -688,8 +720,8 @@ mod tests {
             plan,
             vec![
                 ViewLine::Doc(0),
-                ViewLine::Doc(1),
-                ViewLine::Marker,
+                // The fold's one row: its start line paints with the marker appended.
+                ViewLine::Marker(1, 4),
                 ViewLine::Hidden(2),
                 ViewLine::Hidden(3),
                 ViewLine::Hidden(4),
@@ -732,7 +764,8 @@ mod tests {
         let text = "a\nb\nc\nrest";
         let model = TextModel::new(text);
         let folds = vec![Fold { start: 0, end: 2, collapsed: true }];
-        assert_eq!(expand(&model, &folds, "a\n\u{E000}\nrest").unwrap(), text);
+        // The fold's one view row is the marker; it expands back to lines 0..=2.
+        assert_eq!(expand(&model, &folds, "\u{E000}\nrest").unwrap(), text);
     }
 
     #[test]
@@ -755,13 +788,39 @@ mod tests {
         let full = selection_text(&model, &folds, 0, view_len).unwrap();
         assert_eq!(full, text);
 
-        // A selection over the marker line yields the fold's hidden lines.
+        // A selection over the marker line yields the fold's whole source range.
         let marker_at = view.find(FOLD_MARKER).unwrap();
         let hidden = selection_text(&model, &folds, marker_at, marker_at + 1).unwrap();
-        assert_eq!(hidden, "mid\n</a>");
+        assert_eq!(hidden, "<a>\nmid\n</a>");
         assert!(!hidden.contains(FOLD_MARKER));
 
         // A selection ending inside a line slices that line from the selection's start.
         assert_eq!(selection_text(&model, &folds, 1, 4).unwrap(), "ead");
+    }
+
+    #[test]
+    fn remove_view_range_drops_the_utf16_span() {
+        // Plain removal; offsets clamp to the text's ends.
+        assert_eq!(remove_view_range("hello world", 6, 11), "hello ");
+        assert_eq!(remove_view_range("hello", 0, 99), "");
+        // Reversed offsets remove the same span.
+        assert_eq!(remove_view_range("hello world", 11, 6), "hello ");
+        // Surrogate pairs count as two units and are never split: the pair occupies
+        // units 1..3 and removing exactly that span takes the one char.
+        assert_eq!(remove_view_range("a😀x", 1, 3), "ax");
+        assert_eq!(remove_view_range("a😀x", 0, 1), "😀x");
+        // An empty span removes nothing.
+        assert_eq!(remove_view_range("abc", 1, 1), "abc");
+    }
+
+    #[test]
+    fn close_tag_extracts_the_opening_tags_closing_pair() {
+        // A namespaced element: the closing tag travels with the opening one.
+        assert_eq!(close_tag("<ns2:EndUserData attr=\"1\">"), Some("</ns2:EndUserData>".to_owned()));
+        // Indentation before the tag is not part of it.
+        assert_eq!(close_tag("  <a href=\"x\">"), Some("</a>".to_owned()));
+        // No opening tag: nothing to mirror, the marker falls back to the plain ellipsis.
+        assert_eq!(close_tag("{ \"key\": 1 }"), None);
+        assert_eq!(close_tag("<!-- comment -->"), None);
     }
 }
