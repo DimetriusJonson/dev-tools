@@ -265,10 +265,12 @@ impl EditorController {
         let layers =
             [self.lines_ref.get_untracked(), self.fold_layer_ref.get_untracked()];
         for layer in layers.into_iter().flatten() {
+            // `(*layer)` reaches the inherent `web_sys` `style()`; the bare call would
+            // resolve to the tachys `ElementExt::style` attribute helper instead.
             if bar > 0 {
-                let _ = layer.style().set_property("bottom", &format!("{bar}px"));
+                let _ = (*layer).style().set_property("bottom", &format!("{bar}px"));
             } else {
-                let _ = layer.style().remove_property("bottom");
+                let _ = (*layer).style().remove_property("bottom");
             }
         }
     }
