@@ -52,11 +52,16 @@ pub fn render_lines_html(
                         // Lexed for the multi-line state, not painted.
                         let _ = lexer.lex_line(lang, model.line_text(*i));
                     }
-                    ViewLine::Marker(start, _) => {
-                        // The fold's one row: the start line's painted content, then the
-                        // grey ellipsis and the closing tag in the tag colour.
+                    ViewLine::Marker(start, end) => {
+                        // The fold's one row: the start line's painted content, then a
+                        // grey ellipsis and the fold's closing token — the XML closing tag
+                        // in the tag colour, the JSON closing bracket in plain ink.
                         let mut suffix = String::from("<span class=\"ce-fold-marker\">...</span>");
-                        if let Some(close) = fold::close_tag(model.line_text(*start)) {
+                        if lang == "json" {
+                            if let Some(close) = fold::json_close(model.line_text(*end)) {
+                                suffix.push_str(&escape_to_string(&close.to_string()));
+                            }
+                        } else if let Some(close) = fold::close_tag(model.line_text(*start)) {
                             suffix.push_str("<span class=\"");
                             suffix.push_str(super::syntax::CLS_TAG);
                             suffix.push_str("\">");
@@ -337,6 +342,27 @@ mod tests {
         // The row carries the start line, the grey ellipsis and the closing tag.
         assert!(html.contains("<span class=\"ce-fold-marker\">...</span>"));
         assert!(html.contains("<span class=\"tok-tag\">&lt;/root&gt;</span>"));
+    }
+
+    #[test]
+    fn plan_paints_json_folds_with_the_closing_bracket() {
+        let text = "{\n  \"a\": [\n    1\n  ]\n}";
+        let model = TextModel::new(text);
+        let decor: Vec<LineDecor> = vec![LineDecor::default(); model.line_count()];
+        let line_renders = build_line_renders(&model, &decor);
+        // Collapse the outer object (0, 4): its one row shows `{`, the grey ellipsis, `}`.
+        let plan = vec![
+            super::super::fold::ViewLine::Marker(0, 4),
+            super::super::fold::ViewLine::Hidden(1),
+            super::super::fold::ViewLine::Hidden(2),
+            super::super::fold::ViewLine::Hidden(3),
+            super::super::fold::ViewLine::Hidden(4),
+        ];
+        let mut lexer = Lexer::new();
+        let html = render_lines_html(&model, "json", &mut lexer, &line_renders, Some(&plan));
+        assert_eq!(html.matches("class=\"ce-line").count(), 1);
+        assert!(html.contains("<span class=\"ce-fold-marker\">...</span>}"));
+        assert!(!html.contains("hidden"));
     }
 
     #[test]

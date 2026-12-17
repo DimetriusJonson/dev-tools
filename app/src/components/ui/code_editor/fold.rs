@@ -324,6 +324,18 @@ pub fn close_tag(line: &str) -> Option<String> {
     None
 }
 
+/// The closing bracket of a JSON fold's end line — `}` or `]` — or `None` when the end
+/// line doesn't close with one (malformed input). A trailing comma after the bracket is
+/// not part of it. The marker row paints the bracket after the ellipsis.
+pub fn json_close(end_line: &str) -> Option<char> {
+    let trimmed = end_line.trim_end();
+    let trimmed = trimmed.strip_suffix(',').unwrap_or(trimmed).trim_end();
+    match trimmed.chars().last() {
+        Some(c @ ('}' | ']')) => Some(c),
+        _ => None,
+    }
+}
+
 /// The UTF-16 code unit width of `text`.
 fn text_width(text: &str) -> usize {
     text.chars().map(|c| if u32::from(c) > 0xFFFF { 2 } else { 1 }).sum()
@@ -822,5 +834,15 @@ mod tests {
         // No opening tag: nothing to mirror, the marker falls back to the plain ellipsis.
         assert_eq!(close_tag("{ \"key\": 1 }"), None);
         assert_eq!(close_tag("<!-- comment -->"), None);
+    }
+
+    #[test]
+    fn json_close_takes_the_bracket_from_the_end_line() {
+        assert_eq!(json_close("  }"), Some('}'));
+        // A trailing comma after the bracket stays out of it.
+        assert_eq!(json_close("      ],"), Some(']'));
+        assert_eq!(json_close("      ]"), Some(']'));
+        // No closing bracket: the marker shows just the ellipsis.
+        assert_eq!(json_close("oops"), None);
     }
 }
