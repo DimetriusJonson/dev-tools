@@ -8,7 +8,7 @@ use leptos::html::{Div, Input, Textarea};
 use leptos::prelude::*;
 use std::sync::{Arc, Mutex};
 use web_sys::wasm_bindgen::JsCast;
-use web_sys::{Element, KeyboardEvent, MouseEvent};
+use web_sys::{ClipboardEvent, Element, KeyboardEvent, MouseEvent};
 
 use crate::i18n::*;
 
@@ -213,6 +213,31 @@ pub fn CodeEditor(
         }
     };
 
+    // The textarea's value is the collapsed view: a copy or cut taken from it would
+    // carry the marker lines and drop the hidden lines. Both handlers replace the
+    // clipboard content with the source text of the selection; with nothing collapsed
+    // they leave the browser's default alone.
+    let on_copy = {
+        let state = state.clone();
+        move |ev: ClipboardEvent| {
+            let Some(textarea) = textarea_ref.get_untracked() else { return };
+            let (Some(start), Some(end)) = (
+                textarea.selection_start().ok().flatten(),
+                textarea.selection_end().ok().flatten(),
+            ) else {
+                return;
+            };
+            let doc = {
+                let state = state.lock().unwrap();
+                fold::selection_text(&state.model, &state.folds, start as usize, end as usize)
+            };
+            let Some(doc) = doc else { return };
+            if let Some(data) = ev.clipboard_data() {
+                let _ = data.set_data("text/plain", &doc);
+            }
+        }
+    };
+
     // Mount plus every external change of `value`: the echo of our own `set_value` is
     // skipped (the model already holds it), everything else is pushed into the editor.
     // The first run paints the overlay: the model starts equal to the value, but the
@@ -335,6 +360,8 @@ pub fn CodeEditor(
                     }
                 }
                 on:scroll=on_scroll
+                on:copy=on_copy.clone()
+                on:cut=on_copy
                 on:keydown=on_keydown
             />
 

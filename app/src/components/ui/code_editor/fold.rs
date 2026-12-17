@@ -232,6 +232,91 @@ pub fn expand(model: &TextModel, folds: &[Fold], view: &str) -> Option<String> {
     Some(out)
 }
 
+/// The document text a copy or cut of the textarea's selection must carry: every visible
+/// document line as-is, and each marker line yields the hidden lines of its collapsed
+/// fold, so the clipboard carries source text, never a [`FOLD_MARKER`]. `start` and
+/// `end` are UTF-16 code unit offsets into the view text (the textarea's value, the unit
+/// `selection_start`/`selection_end` report). `None` when nothing is collapsed: the view
+/// then *is* the document and the browser's default copy is already correct.
+pub fn selection_text(model: &TextModel, folds: &[Fold], start: usize, end: usize) -> Option<String> {
+    if !any_collapsed(folds) {
+        return None;
+    }
+    let plan = view_plan(folds, model.line_count())?;
+
+    // The whole view selected: the document text stands as-is. `project` joins the view
+    // lines with `\n`, so the view's UTF-16 length is the content plus the breaks.
+    let breaks = plan.iter().filter(|e| !matches!(e, ViewLine::Hidden(_))).count();
+    let view_len = plan
+        .iter()
+        .map(|entry| match entry {
+            ViewLine::Doc(i) => model.line_text(*i).encode_utf16().count(),
+            ViewLine::Marker => 1,
+            ViewLine::Hidden(_) => 0,
+        })
+        .sum::<usize>()
+        + breaks.saturating_sub(1);
+    if start == 0 && end >= view_len {
+        return Some(model.text().to_owned());
+    }
+
+    let mut out: Vec<&str> = Vec::new();
+    let mut offset = 0usize; // the UTF-16 offset of the current view line's first char
+    let mut fold_start = usize::MAX; // the start line the next marker belongs to
+    for entry in plan {
+        match entry {
+            ViewLine::Doc(i) => {
+                fold_start = i;
+                let text = model.line_text(i);
+                let width = text_width(text);
+                if offset < end && start < offset + width {
+                    let from = start.saturating_sub(offset);
+                    let to = (end - offset).min(width);
+                    out.push(utf16_slice(text, from, to));
+                }
+                offset += width + 1; // the content and its line break
+            }
+            ViewLine::Marker => {
+                if offset < end && start < offset + 1 && fold_start != usize::MAX {
+                    if let Some(fold) = fold_at(folds, fold_start) {
+                        for hidden in fold.hidden() {
+                            out.push(model.line_text(hidden));
+                        }
+                    }
+                }
+                offset += 2; // the marker char and its line break
+            }
+            ViewLine::Hidden(_) => {} // hidden content is unreachable in the view
+        }
+    }
+    Some(out.join("\n"))
+}
+
+/// The UTF-16 code unit width of `text`.
+fn text_width(text: &str) -> usize {
+    text.chars().map(|c| if u32::from(c) > 0xFFFF { 2 } else { 1 }).sum()
+}
+
+/// The `from..end` UTF-16 code unit range of `text` as a `&str`; out-of-range offsets
+/// clamp to the text's ends.
+fn utf16_slice(text: &str, from: usize, end: usize) -> &str {
+    let from_byte = utf16_to_byte(text, from);
+    let end_byte = utf16_to_byte(text, end);
+    &text[from_byte.min(end_byte)..end_byte.max(from_byte)]
+}
+
+/// The byte offset of the char that starts at UTF-16 offset `target`, clamped to the text.
+fn utf16_to_byte(text: &str, target: usize) -> usize {
+    let mut unit = 0usize;
+    for (idx, ch) in text.char_indices() {
+        if unit >= target {
+            return idx;
+        }
+        unit += if u32::from(ch) > 0xFFFF { 2 } else { 1 };
+    }
+    text.len()
+}
+
 // --------------------------------------------------------------------------- xml / html
 
 fn is_name_byte(b: u8) -> bool {
@@ -648,5 +733,35 @@ mod tests {
         let model = TextModel::new(text);
         let folds = vec![Fold { start: 0, end: 2, collapsed: true }];
         assert_eq!(expand(&model, &folds, "a\n\u{E000}\nrest").unwrap(), text);
+    }
+
+    #[test]
+    fn selection_text_yields_source_never_markers() {
+        let text = "head\n<a>\nmid\n</a>\ntail";
+        let model = TextModel::new(text);
+        let mut folds = compute(text, "xml");
+        assert_eq!(folds_of(&folds), vec![(1, 3)]);
+
+        // Nothing collapsed: the view is the document and the browser's default copy
+        // is already correct.
+        assert!(selection_text(&model, &folds, 0, 10).is_none());
+
+        folds[0].collapsed = true;
+        let view = project(&model, &folds).unwrap();
+        assert!(view.contains(FOLD_MARKER));
+        let view_len = view.encode_utf16().count();
+
+        // Select-all copy: the full document, never the marker.
+        let full = selection_text(&model, &folds, 0, view_len).unwrap();
+        assert_eq!(full, text);
+
+        // A selection over the marker line yields the fold's hidden lines.
+        let marker_at = view.find(FOLD_MARKER).unwrap();
+        let hidden = selection_text(&model, &folds, marker_at, marker_at + 1).unwrap();
+        assert_eq!(hidden, "mid\n</a>");
+        assert!(!hidden.contains(FOLD_MARKER));
+
+        // A selection ending inside a line slices that line from the selection's start.
+        assert_eq!(selection_text(&model, &folds, 1, 4).unwrap(), "ead");
     }
 }
