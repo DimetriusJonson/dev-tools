@@ -17,7 +17,9 @@ use crate::common::ui_utils::{copy_to_clipboard, is_dev_tools_site};
 use crate::components::layout::message_banner::{Messages, show_error, show_info};
 use crate::components::layout::tabs::{TabItem, Tabs};
 use crate::components::ui::button::{Button, ButtonWidth};
-use crate::components::ui::code_editor::CodeEditor;
+use crate::components::ui::code_editor::{
+    CodeEditor, READ_ONLY_PLAIN_BYTE_THRESHOLD, READ_ONLY_PLAIN_LINE_THRESHOLD,
+};
 use crate::components::ui::drag_file::DragFile;
 use crate::components::ui::file_input::FileInput;
 use crate::components::ui::select_input::{SelectInput, SelectTextSize};
@@ -361,6 +363,14 @@ pub fn ShareFileUploadPage() -> impl IntoView {
                                 value=content.read_only()
                                 set_value=content.write_only()
                                 read_only=false
+                                // The content arrives from the format page's read-only
+                                // editor, and the overlay paint is windowed, so keep the
+                                // highlighting up to the hard limit instead of degrading
+                                // to a plain textarea past 20k lines / 1 MB.
+                                plain_limit=(
+                                    READ_ONLY_PLAIN_LINE_THRESHOLD,
+                                    READ_ONLY_PLAIN_BYTE_THRESHOLD,
+                                )
                                 init_on_mount=true
                             />
                         </div>

@@ -35,6 +35,12 @@ pub fn CodeEditor(
     lang: ReadSignal<String>,
     #[prop(optional)] hidden: Option<Box<dyn Fn() -> bool + Send + Sync + 'static>>,
     #[prop(optional)] read_only: bool,
+    /// Raises the plain-mode degradation threshold `(lines, bytes)` above its default for
+    /// editable editors. For content that arrives from a read-only editor (the Share
+    /// page) where the overlay paint is windowed, so the per-keystroke funnel no longer
+    /// scales with the document size.
+    #[prop(optional)]
+    plain_limit: Option<(usize, usize)>,
     #[prop(optional)] placeholder: Option<Box<dyn Fn() -> String + Send + Sync + 'static>>,
     /// Marks painted over the document (the compare page's diff decoration). The caller
     /// owns their lifecycle: an edit is its own signal to clear them.
@@ -59,6 +65,9 @@ pub fn CodeEditor(
         &lang.get_untracked(),
         read_only,
     )));
+    if let Some(limits) = plain_limit {
+        state.lock().unwrap().plain_limits = limits;
+    }
     let controller =
         EditorController::new(state.clone(), lines_ref, textarea_ref, root_ref, fold_layer_ref);
 
@@ -366,6 +375,21 @@ pub fn CodeEditor(
                 return;
             }
             if next == state.lock().unwrap().model.text() {
+                // The editor may mount with the value signal already seeded (the Share
+                // page fills its editor before navigating here): the textarea starts
+                // empty, so project the model into it before the first paint, or the
+                // placeholder would show through and the first commit would wipe the
+                // document.
+                if let Some(textarea) = textarea_ref.get_untracked() {
+                    let view = {
+                        let state = state.lock().unwrap();
+                        fold::project(&state.model, &state.folds)
+                            .unwrap_or_else(|| state.model.text().to_owned())
+                    };
+                    if textarea.value() != view {
+                        let _ = textarea.set_value(&view);
+                    }
+                }
                 if !state.lock().unwrap().painted {
                     controller.render();
                 }

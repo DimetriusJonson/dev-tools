@@ -20,18 +20,21 @@ use super::view_window::{self, RowWindow, VIRTUAL_MIN_ROWS};
 /// the plain textarea show the text: rebuilding an overlay for a huge document on every
 /// keystroke would cost more than the highlighting is worth. A read-only editor has no
 /// per-keystroke funnel (it repaints on an explicit action only), so size never degrades
-/// it; the thresholds are an editing-cost guard, not a rendering limit.
-const PLAIN_LINE_THRESHOLD: usize = 20_000;
+/// it; the thresholds are an editing-cost guard, not a rendering limit. An editor whose
+/// content arrives from a read-only one can raise them through the `plain_limit` prop:
+/// the overlay paint is windowed (only the visible rows are rebuilt per repaint), so the
+/// per-keystroke funnel no longer scales with the document size.
+pub const PLAIN_LINE_THRESHOLD: usize = 20_000;
 /// The byte limit counts UTF-8 **bytes**, not characters: multibyte text (Cyrillic, CJK)
 /// reaches it sooner than a "1 MB" reading suggests. That is deliberate — the guard is an
 /// editing-cost limit over what the browser has to lay out, and bytes are what it lays out.
-const PLAIN_BYTE_THRESHOLD: usize = 1_000_000;
+pub const PLAIN_BYTE_THRESHOLD: usize = 1_000_000;
 /// A read-only editor repaints on explicit actions only, so document size never costs it
 /// per keystroke; beyond this hard limit the full-size overlay itself hangs WebKit, and
 /// the editor degrades to a plain textarea. Trade-off: past the limit a read-only file
 /// loses gutter, tokens and diff marks.
-const READ_ONLY_PLAIN_LINE_THRESHOLD: usize = 100_000;
-const READ_ONLY_PLAIN_BYTE_THRESHOLD: usize = 5_000_000;
+pub const READ_ONLY_PLAIN_LINE_THRESHOLD: usize = 100_000;
+pub const READ_ONLY_PLAIN_BYTE_THRESHOLD: usize = 5_000_000;
 /// Rows painted above and below the viewport on top of the visible ones: a fast scroll
 /// outpaces a repaint by more than the visible rows, and the overscan is what keeps the
 /// window ahead of it.
@@ -65,6 +68,9 @@ pub struct EditorState {
     pub composing: bool,
     /// True when the value is read-only; the size guard uses different limits for it.
     pub read_only: bool,
+    /// The plain-mode degradation limits `(lines, bytes)`; defaults from `read_only` in
+    /// [`new`](EditorState::new), overridable through the `plain_limit` prop.
+    pub plain_limits: (usize, usize),
     /// The foldable regions of the document, sorted by start and all unfolded; recomputed
     /// with the text and the language.
     pub folds: Vec<Fold>,
@@ -109,6 +115,11 @@ pub struct EditorState {
 
 impl EditorState {
     pub fn new(text: &str, lang: &str, read_only: bool) -> Self {
+        let plain_limits = if read_only {
+            (READ_ONLY_PLAIN_LINE_THRESHOLD, READ_ONLY_PLAIN_BYTE_THRESHOLD)
+        } else {
+            (PLAIN_LINE_THRESHOLD, PLAIN_BYTE_THRESHOLD)
+        };
         Self {
             model: TextModel::new(text),
             lang: lang.to_owned(),
@@ -118,6 +129,7 @@ impl EditorState {
             query: String::new(),
             composing: false,
             read_only,
+            plain_limits,
             folds: fold::compute(text, lang),
             fold_labels: (String::new(), String::new()),
             painted: false,
@@ -151,13 +163,8 @@ impl EditorState {
     /// An editable editor degrades by input cost; a read-only editor only past the hard
     /// limit where the overlay itself hangs WebKit.
     pub fn is_plain(&self) -> bool {
-        if self.read_only {
-            self.model.line_count() > READ_ONLY_PLAIN_LINE_THRESHOLD
-                || self.model.text().len() > READ_ONLY_PLAIN_BYTE_THRESHOLD
-        } else {
-            self.model.line_count() > PLAIN_LINE_THRESHOLD
-                || self.model.text().len() > PLAIN_BYTE_THRESHOLD
-        }
+        let (lines, bytes) = self.plain_limits;
+        self.model.line_count() > lines || self.model.text().len() > bytes
     }
 
     /// The lexer state **after** document line `i`, building the cache lazily up to it.

@@ -20,4 +20,5 @@ mod syntax;
 mod view_window;
 
 pub use component::CodeEditor;
+pub use controller::{READ_ONLY_PLAIN_BYTE_THRESHOLD, READ_ONLY_PLAIN_LINE_THRESHOLD};
 pub use highlights::EditorHighlight;
