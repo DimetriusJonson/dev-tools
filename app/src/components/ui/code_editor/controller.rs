@@ -1084,4 +1084,105 @@ mod tests {
         // A language switch drops the lexer states with it.
         assert!(state.lock().unwrap().line_states.is_empty());
     }
+
+    #[test]
+    fn the_search_lifecycle_counts_wraps_and_re_runs_on_an_edit() {
+        let state = Arc::new(Mutex::new(EditorState::new("foo bar foo\nfoo", "text", false)));
+        let controller = EditorController::new(
+            state.clone(),
+            NodeRef::<Div>::new(),
+            NodeRef::<Textarea>::new(),
+            NodeRef::<Div>::new(),
+            NodeRef::<Div>::new(),
+        );
+
+        // Nothing searched yet, then a query with three matches.
+        assert_eq!(controller.search_stats(), (0, 0));
+        assert_eq!(controller.run_search("foo"), (1, 3));
+        assert_eq!(controller.search_stats(), (1, 3));
+
+        // Navigation wraps at both ends of the match list.
+        controller.goto_match(1);
+        assert_eq!(controller.search_stats(), (2, 3));
+        controller.goto_match(1);
+        assert_eq!(controller.search_stats(), (3, 3));
+        controller.goto_match(1); // wraps around to the first
+        assert_eq!(controller.search_stats(), (1, 3));
+        controller.goto_match(-1); // wraps back to the last
+        assert_eq!(controller.search_stats(), (3, 3));
+
+        // An edit under the query re-runs it against the new text and restarts the
+        // navigation at the first match.
+        controller.set_text("foo\nbar foo");
+        assert_eq!(controller.search_stats(), (1, 2));
+        controller.goto_match(1);
+        assert_eq!(controller.search_stats(), (2, 2));
+
+        // An empty query clears the decoration; navigation without matches is a no-op.
+        assert_eq!(controller.run_search(""), (0, 0));
+        assert!(state.lock().unwrap().matches.is_empty());
+        controller.goto_match(1);
+        assert_eq!(controller.search_stats(), (0, 0));
+    }
+
+    #[test]
+    fn search_navigation_steps_over_matches_inside_a_collapsed_fold() {
+        // The first `foo` sits on a line the collapsed fold hides: the view has no
+        // characters there, so it cannot be selected and navigation steps over it.
+        let text = "<a>\n  foo\n</a>\nfoo";
+        let state = Arc::new(Mutex::new(EditorState::new(text, "xml", false)));
+        state.lock().unwrap().folds[0].collapsed = true;
+        let controller = EditorController::new(
+            state.clone(),
+            NodeRef::<Div>::new(),
+            NodeRef::<Textarea>::new(),
+            NodeRef::<Div>::new(),
+            NodeRef::<Div>::new(),
+        );
+        assert_eq!(controller.run_search("foo"), (1, 2));
+
+        // Forward from the hidden first match lands on the visible one...
+        controller.goto_match(1);
+        assert_eq!(controller.search_stats(), (2, 2));
+        // ...and stepping further stays on it: every other match is hidden.
+        controller.goto_match(1);
+        assert_eq!(controller.search_stats(), (2, 2));
+
+        // A query whose every match is hidden leaves the active match put.
+        {
+            let mut s = state.lock().unwrap();
+            s.model = TextModel::new("<a>\n  foo\n</a>");
+            s.folds = fold::compute(s.model.text(), "xml");
+            s.folds[0].collapsed = true;
+        }
+        assert_eq!(controller.run_search("foo"), (1, 1));
+        controller.goto_match(1);
+        controller.goto_match(-1);
+        assert_eq!(controller.search_stats(), (1, 1));
+    }
+
+    #[test]
+    fn a_fold_toggle_and_the_plain_mode_limits() {
+        // The `plain_limit` prop raises the degradation thresholds: a document past the
+        // editable defaults keeps its overlay when the caller raised them.
+        let big = "x\n".repeat(PLAIN_LINE_THRESHOLD + 1);
+        let mut state = EditorState::new(&big, "xml", false);
+        assert!(state.is_plain());
+        state.plain_limits = (READ_ONLY_PLAIN_LINE_THRESHOLD, READ_ONLY_PLAIN_BYTE_THRESHOLD);
+        assert!(!state.is_plain());
+
+        // A plain editor has no fold buttons: a toggle changes nothing and reports it.
+        let state = Arc::new(Mutex::new(EditorState::new("<a>\n  x\n</a>", "xml", false)));
+        state.lock().unwrap().plain_limits = (0, 0);
+        let controller = EditorController::new(
+            state.clone(),
+            NodeRef::<Div>::new(),
+            NodeRef::<Textarea>::new(),
+            NodeRef::<Div>::new(),
+            NodeRef::<Div>::new(),
+        );
+        assert!(state.lock().unwrap().is_plain());
+        assert!(!controller.toggle_fold(0));
+        assert!(state.lock().unwrap().folds.iter().all(|f| !f.collapsed));
+    }
 }
