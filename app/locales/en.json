@@ -222,7 +222,7 @@
     "wsdl_confirm_no": "No",
     "wsdl_confirm_cancel": "Cancel",
     "wsdl_locked_header": "The SOAP binding writes this header; it is not editable here",
-    "wsdl_save_response": "Save response",
+    "wsdl_save_response": "Save",
     "wsdl_download": "Download",
     "wsdl_copy_response": "Copy response",
     "wsdl_response_copied": "Response copied to clipboard.",

@@ -221,7 +221,7 @@
     "wsdl_confirm_no": "Нет",
     "wsdl_confirm_cancel": "Отмена",
     "wsdl_locked_header": "Этот заголовок пишет SOAP-привязка, в редакторе он недоступен",
-    "wsdl_save_response": "Сохранить ответ",
+    "wsdl_save_response": "Сохранить",
     "wsdl_download": "Скачать",
     "wsdl_copy_response": "Скопировать ответ",
     "wsdl_response_copied": "Ответ скопирован в буфер обмена.",

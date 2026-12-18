@@ -3,6 +3,7 @@ use leptos::html::Div;
 use leptos::prelude::*;
 
 use crate::common::json_processor::format_json;
+use crate::common::local_store::{get_local_store_value, set_local_store_value};
 use crate::common::ui_utils::copy_to_clipboard;
 use crate::common::xml_processor::{escape_xml, format_xml};
 use crate::components::layout::message_banner::{Messages, show_error, show_info};
@@ -12,7 +13,6 @@ use crate::components::ui::button::{
     Button, ButtonColor, ButtonHeight, ButtonTextSize, ButtonWidth,
 };
 use crate::components::ui::button_world::ButtonWorld;
-use crate::components::ui::checkbox_with_label::CheckboxWithLabel;
 use crate::components::ui::code_editor::CodeEditor;
 use crate::components::ui::icon_button::{IconButton, IconButtonColor};
 use crate::components::ui::select_input::SelectInput;
@@ -425,11 +425,6 @@ pub fn WsdlResponsePanel(
     // The editable mirror of the received bytes: `Format` and `Unescape` rewrite only what
     // this tab shows, so the stored body and the `Raw` dump keep the exchange as it arrived.
     let (display_body, set_display_body) = signal(String::new());
-    Effect::watch(
-        move || wsdl.response_body.get(),
-        move |body, _, _| set_display_body.set(body.clone()),
-        false,
-    );
 
     // A SOAP answer is markup; whatever else the endpoint returned is read as plain text.
     let (res_lang, set_res_lang) = signal("xml".to_owned());
@@ -455,6 +450,41 @@ pub fn WsdlResponsePanel(
         false,
     );
 
+    let format_display = Callback::new(move |()| {
+        let text = display_body.get_untracked();
+
+        let formatted: Result<String, String> = match res_lang.get_untracked().as_str() {
+            "json" => Ok(format_json(&text, 4)),
+            "xml" => format_xml(&text, 4).map_err(|error| error.to_string()),
+            _ => Err("unknown response type".to_owned()),
+        };
+
+        match formatted {
+            Ok(text) => set_display_body.set(text),
+            Err(error) => show_error(format!("Cant format response: {error}"), messages),
+        }
+    });
+
+    // The `Format` button is a toggle, like the one on the REST client page: while it is on,
+    // every new answer is formatted on arrival, not only the one on screen. The header watch
+    // above runs first, so the language is already the new answer's by the time this fires.
+    // The state is a global preference, kept in local storage like the other editor settings.
+    const AUTO_FORMAT_STORE_KEY: &str = "wsdl.autoFormat";
+    let auto_format = RwSignal::new(get_local_store_value(AUTO_FORMAT_STORE_KEY, "false".to_owned()) == "true");
+    Effect::new(move || {
+        set_local_store_value(AUTO_FORMAT_STORE_KEY, &auto_format.get().to_string());
+    });
+    Effect::watch(
+        move || wsdl.response_body.get(),
+        move |body, _, _| {
+            set_display_body.set(body.clone());
+            if auto_format.get_untracked() {
+                format_display.run(());
+            }
+        },
+        false,
+    );
+
     let (raw_lang, set_raw_lang) = signal("text".to_owned());
     Effect::watch(
         move || (raw_response.get(), res_lang.get()),
@@ -471,21 +501,6 @@ pub fn WsdlResponsePanel(
         let lang = res_lang.get();
         (lang == "xml" || lang == "json") && !display_body.get().is_empty()
     };
-
-    let on_format_body = Callback::new(move |()| {
-        let text = display_body.get_untracked();
-
-        let formatted: Result<String, String> = match res_lang.get_untracked().as_str() {
-            "json" => Ok(format_json(&text, 4)),
-            "xml" => format_xml(&text, 4).map_err(|error| error.to_string()),
-            _ => Err("unknown response type".to_owned()),
-        };
-
-        match formatted {
-            Ok(text) => set_display_body.set(text),
-            Err(error) => show_error(format!("Cant format response: {error}"), messages),
-        }
-    });
 
     let on_unescape_body = Callback::new(move |()| {
         let text = display_body.get_untracked();
@@ -553,21 +568,36 @@ pub fn WsdlResponsePanel(
                             <span class="ml-1 text-[13px] font-bold text-ink">{move || format_time(wsdl.response_time.get())}</span>
                         </span>
 
-                        <div class="ml-auto flex items-center gap-1">
-                            <Show when=move || has_response()>
-                                <CheckboxWithLabel
-                                    name="wsdl-save-response".to_owned()
-                                    label=move || t_string!(i18n, wsdl_save_response).to_owned()
-                                    value=wsdl.save_response
+                        <Show when=move || has_response()>
+                            <label class="flex cursor-pointer select-none items-center gap-1 text-[12px] font-semibold text-ink">
+                                <input type="checkbox" id="wsdl-save-response" class="h-4 w-4 accent-primary"
+                                    prop:checked=wsdl.save_response
+                                    on:input=move |ev| wsdl.save_response.set(event_target_checked(&ev))
                                 />
-                            </Show>
+                                {t_string!(i18n, wsdl_save_response).to_owned()}
+                            </label>
+                        </Show>
 
-                            {icon_button(
-                                move || t_string!(i18n, rest_client_result_format_title).to_owned(),
-                                move || !can_format(),
-                                on_format_body.clone(),
-                                view! { <FormatIcon/> },
-                            )}
+                        <div class="ml-auto flex items-center gap-1">
+                            <IconButton
+                                label=move || t_string!(i18n, rest_client_result_format_title).to_owned()
+                                color=Signal::derive(move || if auto_format.get() {
+                                    IconButtonColor::Accent
+                                } else {
+                                    IconButtonColor::Plain
+                                })
+                                pressed=Signal::derive(move || auto_format.get())
+                                disabled=Signal::derive(move || !can_format())
+                                on_click=Callback::new(move |_| {
+                                    let next = !auto_format.get_untracked();
+                                    auto_format.set(next);
+                                    if next {
+                                        format_display.run(());
+                                    }
+                                })
+                            >
+                                <FormatIcon/>
+                            </IconButton>
 
                             {icon_button(
                                 move || t_string!(i18n, rest_client_result_unescape_title).to_owned(),
