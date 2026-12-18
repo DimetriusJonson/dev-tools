@@ -334,8 +334,35 @@ pub fn fold_buttons_in_window(buttons: &[FoldButton], w: RowWindow) -> Vec<FoldB
   `the_marker_row_carries_the_shared_end_lines_remainder`,
   `the_windowed_marker_row_carries_the_tail_too`.
 
+### 7.4 Прокрутка к найденному совпадению
+
+Симптом: стрелки «следующий/предыдущий» в панели поиска выбирают совпадение (счётчик
+меняется), но редактор остаётся на месте — до совпадения в конце документа editor не
+докручивается.
+
+- Причина: `textarea.focus()` + программная установка `selection_start/end` должна сама
+  прокрутить каретку в вид; WebKit этой прокрутки не делает — viewport textarea стоит,
+  где стоял.
+- `fold::view_row_of(model, folds, from, to)` возвращает строку вида, несущую
+  документный диапазон: общий обходчик `map_doc_span` (его теперь использует и
+  `map_doc_range`) считает нарисованные строки наряду с doc/view UTF-16 смещениями —
+  `Doc` и `Marker` двигают строку, `Hidden` только документный счётчик. Как и
+  `map_doc_range`, диапазон вне одной нарисованной строки не отображается (навигация его
+  перешагивает); без свёрнутых фолдов вид — это документ, и строка равна линии документа
+  (`line_at_utf16`).
+- `view_window::reveal_row(scroll_top, line_h, client_h, row)` — чистая арифметика
+  минимального скролла, целиком помещающего строку в `[top, top + client_h)`: уже
+  видимая строка не двигает скролл, вырожденные входы (`line_h <= 0`, нулевая высота)
+  оставляют его как есть. `goto_match` берёт высоту строки из `measure_line_h()`
+  (измеренная нарисованная строка, иначе формула `--ce-line-h`), клампит к собственному
+  диапазону скролла textarea и ставит `scrollTop` явно; scroll-событие перерисовывает
+  окно, `render()` сверху рисует метки совпадения.
+- Тесты на хосте: `view_row_of_points_at_the_rows_the_range_lands_on`,
+  `reveal_row_moves_the_minimum_to_make_the_row_visible`,
+  `reveal_row_clamps_and_ignores_degenerate_input`.
+
 Остаются ручные браузерные прогоны из списка P5 (в этой среде браузера нет):
 `share_file_view_page` (read-only) на 10k / 100k / 5 МБ XML и JSON, `format_page` и
 `share_file_upload_page` (editable) на 10k строк с вводом и скроллом, время commit и открытия
 файла в профилировщике, переключение «обычный ↔ plain» и «plain ↔ windowed» без потери текста,
-поиска и сворачиваний.
+поиска и сворачиваний — и теперь ещё что стрелки поиска доводят совпадение до вида (7.4).
