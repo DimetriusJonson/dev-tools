@@ -310,6 +310,30 @@ pub fn fold_buttons_in_window(buttons: &[FoldButton], w: RowWindow) -> Vec<FoldB
   `a_caret_between_or_past_collapsed_folds_follows_the_document`,
   `the_caret_offsets_count_utf16_units` (смещения UTF-16, как у `selection_start`).
 
+### 7.3 Хвост строки, общей для двух фолдов
+
+Симптом (XML-таблица из `/mnt/d/test3.xml`): строка вида `</Row>   <Row>` закрывает один
+`<Row>`-фолд и открывает следующий; при свёрнутом первом фолде его строка-маркер рисовала
+только `... </Row>` — открывающий тег следующего фолда из вида пропал.
+
+- `fold::fold_tail(lang, start_line, end_line)` возвращает остаток строки-закрытия после
+  closer'а, которым фолд заканчивается: в XML/HTML — текст после первого `</name>`,
+  совпадающего с именем opener (или после `-->` у комментария), с пропуском closer'ов внутри
+  значений атрибутов, комментариев и CDATA; в JSON — текст после закрывающей скобки (запятая
+  входит в хвост, так же как `json_close` её пропускает из самой скобки).
+- `render::marker_suffix` дописывает хвост расплексенным (`Lexer::new()` — хвост стоит после
+  closer'а, значит он top-level), поэтому opener следующего фолда окрашивается как код;
+  оконная и неоконная дороги делят один и тот же суффикс.
+- Строка-маркер в textarea остаётся одним символом-маркером: хвост живёт только в overlay,
+  смещения caret'а и view-математика не меняются.
+- Фолд, начинающийся на общей строке, всё ещё не получает кнопку, пока схоронён внешний
+  фолд (он внутри скрытого диапазона внешнего); его opener рисуется на строке-маркере,
+  кнопка возвращается при разворачивании.
+- Тесты на хосте: `fold_tail_returns_the_end_lines_remainder_after_the_closer`,
+  `a_shared_end_line_gives_the_tail_fold_no_button_while_collapsed`,
+  `the_marker_row_carries_the_shared_end_lines_remainder`,
+  `the_windowed_marker_row_carries_the_tail_too`.
+
 Остаются ручные браузерные прогоны из списка P5 (в этой среде браузера нет):
 `share_file_view_page` (read-only) на 10k / 100k / 5 МБ XML и JSON, `format_page` и
 `share_file_upload_page` (editable) на 10k строк с вводом и скроллом, время commit и открытия
