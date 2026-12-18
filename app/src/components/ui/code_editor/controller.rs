@@ -386,22 +386,30 @@ impl EditorController {
             Some(w) => {
                 // The decoration only for the document lines the window paints: a window
                 // is a few dozen rows, the document can be tens of thousands of lines.
-                // The document lines the window paints: with a plan, the rows' own lines
-                // (a marker row paints its start line); without one, the window's rows
-                // are the document lines themselves.
-                let doc_lines: Vec<usize> = match plan.as_deref() {
-                    Some(plan) => plan
-                        .iter()
-                        .enumerate()
-                        .filter(|(row, _)| *row >= w.first && *row < w.last)
-                        .filter_map(|(_, entry)| match entry {
-                            fold::ViewLine::Doc(i) => Some(*i),
-                            fold::ViewLine::Marker(start, _) => Some(*start),
-                            fold::ViewLine::Hidden(_) => None,
-                        })
+                // The plan entries the window paints, in row order: hidden entries
+                // consume no view row, so the window indexes the plan by painted rows
+                // ([`plan_rows_in_window`]); without a plan the rows are the document
+                // lines themselves.
+                let entries: Vec<fold::ViewLine> = match plan.as_deref() {
+                    Some(plan) => {
+                        view_window::plan_rows_in_window(plan, w).into_iter().copied().collect()
+                    }
+                    None => (w.first..w.last.min(state.model.line_count()))
+                        .map(fold::ViewLine::Doc)
                         .collect(),
-                    None => (w.first..w.last.min(state.model.line_count())).collect(),
                 };
+                // The document lines those rows paint: a marker row paints its start
+                // line; the window never carries a hidden row.
+                let doc_lines: Vec<usize> = entries
+                    .iter()
+                    .map(|entry| match entry {
+                        fold::ViewLine::Doc(i) => *i,
+                        fold::ViewLine::Marker(start, _) => *start,
+                        fold::ViewLine::Hidden(_) => {
+                            unreachable!("the window paints no hidden rows")
+                        }
+                    })
+                    .collect();
                 let last_doc = doc_lines.iter().copied().max().unwrap_or(0);
                 // The lexer state the window's rows restore from: the cache must reach
                 // the last line the window paints (built lazily up to it).
@@ -424,27 +432,10 @@ impl EditorController {
                 let renders: Vec<(usize, LineRender)> =
                     render::build_line_renders_for(&state.model, &decor, &doc_lines);
 
-                let rows: Vec<(fold::ViewLine, LineRender)> = match plan.as_deref() {
-                    Some(plan) => plan
-                        .iter()
-                        .enumerate()
-                        .filter(|(row, _)| *row >= w.first && *row < w.last)
-                        .filter_map(|(_row, entry)| {
-                            let line = match entry {
-                                fold::ViewLine::Doc(i) => *i,
-                                fold::ViewLine::Marker(start, _) => *start,
-                                fold::ViewLine::Hidden(_) => return None,
-                            };
-                            renders
-                                .iter()
-                                .find(|(l, _)| *l == line)
-                                .map(|(_, r)| (*entry, r.clone()))
-                        })
-                        .collect(),
-                    None => (w.first..w.last.min(state.model.line_count()))
-                        .map(|i| (fold::ViewLine::Doc(i), renders[i - w.first].1.clone()))
-                        .collect(),
-                };
+                // `entries`, `doc_lines` and `renders` share one order, so the rows pair
+                // up by position.
+                let rows: Vec<(fold::ViewLine, LineRender)> =
+                    entries.into_iter().zip(renders.iter().map(|(_, r)| r.clone())).collect();
 
                 let (top_h, bottom_h) =
                     view_window::spacer_heights(w, state.total_rows, state.line_h_px);

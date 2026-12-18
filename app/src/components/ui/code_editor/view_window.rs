@@ -6,6 +6,7 @@
 //! not document lines: a collapsed fold is a single row), so it is unit-tested on the
 //! host. `line_h == 0` means "not measured yet": the window then covers everything.
 
+use super::fold::ViewLine;
 use super::render::FoldButton;
 
 /// Below this many view rows the overlay is painted in full: the window machinery
@@ -51,6 +52,26 @@ pub fn spacer_heights(w: RowWindow, total_rows: usize, line_h: f64) -> (f64, f64
     let top = w.first.min(total_rows) as f64 * line_h;
     let bottom = total_rows.saturating_sub(w.last.min(total_rows)) as f64 * line_h;
     (top, bottom)
+}
+
+/// The plan entries the window paints. A [`RowWindow`] ranges painted view rows, and a
+/// plan's [`ViewLine::Hidden`] entries consume no row, so the window indexes the plan by
+/// its **painted** rows: the walk counts only the entries that paint, and the result
+/// holds exactly `last - first` entries in row order. Indexing the plan by its entry
+/// positions instead would shift the painted content below the fold's hidden entries.
+pub fn plan_rows_in_window<'a>(plan: &'a [ViewLine], w: RowWindow) -> Vec<&'a ViewLine> {
+    let mut row = 0usize;
+    let mut out = Vec::with_capacity(w.last.saturating_sub(w.first));
+    for entry in plan {
+        if matches!(entry, ViewLine::Hidden(_)) {
+            continue;
+        }
+        if row >= w.first && row < w.last {
+            out.push(entry);
+        }
+        row += 1;
+    }
+    out
 }
 
 /// The fold buttons whose row falls inside the window; buttons are positioned by
@@ -120,6 +141,48 @@ mod tests {
             let (top, bottom) = spacer_heights(w, 5000, 20.0);
             assert_eq!(top + bottom + (w.last - w.first) as f64 * 20.0, 5000.0 * 20.0);
             assert!(w.first <= w.last);
+        }
+    }
+
+    #[test]
+    fn the_window_indexes_the_plans_painted_rows_not_its_entries() {
+        // A fold collapsed at line 1 hides lines 2..3: the plan carries two hidden
+        // entries that consume no view row, so every row after the fold sits at a lower
+        // index in the plan than in the view.
+        let plan = vec![
+            ViewLine::Doc(0),
+            ViewLine::Marker(1, 3),
+            ViewLine::Hidden(2),
+            ViewLine::Hidden(3),
+            ViewLine::Doc(4),
+            ViewLine::Doc(5),
+            ViewLine::Doc(6),
+            ViewLine::Doc(7),
+        ];
+        assert_eq!(super::super::fold::view_row_count(&plan), 6);
+
+        // View rows [2, 5) are lines 4, 5, 6 — not the plan entries at positions 2..5.
+        let rows = plan_rows_in_window(&plan, RowWindow { first: 2, last: 5 });
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0], &ViewLine::Doc(4));
+        assert_eq!(rows[1], &ViewLine::Doc(5));
+        assert_eq!(rows[2], &ViewLine::Doc(6));
+
+        // The whole view paints every painted entry — the marker but no hidden rows.
+        let rows = plan_rows_in_window(&plan, RowWindow { first: 0, last: 6 });
+        assert_eq!(rows.len(), 6);
+        assert_eq!(rows[1], &ViewLine::Marker(1, 3));
+        assert!(!rows.iter().any(|e| matches!(e, ViewLine::Hidden(_))));
+
+        // Every window paints exactly its own row count, so the spacers plus its rows
+        // keep the layer at the full document height.
+        for w in [
+            RowWindow { first: 0, last: 6 },
+            RowWindow { first: 1, last: 3 },
+            RowWindow { first: 4, last: 6 },
+            RowWindow { first: 5, last: 6 },
+        ] {
+            assert_eq!(plan_rows_in_window(&plan, w).len(), w.last - w.first);
         }
     }
 
