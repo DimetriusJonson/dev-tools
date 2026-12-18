@@ -7,8 +7,9 @@
 //!
 //! The model always keeps the full document; the view is derived from it. A commit of the
 //! textarea value maps the edited view back to the document by splicing the hidden lines
-//! at the marker lines ([`expand`]); when the edit broke the marker structure the text is
-//! taken as-is, which unfolds everything. There is no caret mapping.
+//! at the marker lines ([`expand`]); an edit that broke the marker structure is rejected
+//! and the view restored, so markers never leak into the document. There is no caret
+//! mapping; [`map_doc_range`] maps a document range (a search selection) onto the view.
 
 use super::model::TextModel;
 
@@ -86,10 +87,11 @@ pub fn any_collapsed(folds: &[Fold]) -> bool {
 fn visible_collapsed(folds: &[Fold]) -> Vec<&Fold> {
     let mut out: Vec<&Fold> = Vec::new();
     // The first line hidden by the previous visible collapsed fold: a fold whose start
-    // falls inside that region is nested within it and has no marker of its own.
+    // falls inside that region is nested within it and has no marker of its own. A fold
+    // starting right at `hidden_until` follows the previous one and is its own marker.
     let mut hidden_until = 0usize;
     for fold in folds {
-        if fold.collapsed && (out.is_empty() || fold.start > hidden_until) {
+        if fold.collapsed && (out.is_empty() || fold.start >= hidden_until) {
             out.push(fold);
             hidden_until = fold.end + 1;
         }
@@ -242,7 +244,12 @@ pub fn expand(model: &TextModel, folds: &[Fold], view: &str) -> Option<String> {
 /// `end` are UTF-16 code unit offsets into the view text (the textarea's value, the unit
 /// `selection_start`/`selection_end` report). `None` when nothing is collapsed: the view
 /// then *is* the document and the browser's default copy is already correct.
-pub fn selection_text(model: &TextModel, folds: &[Fold], start: usize, end: usize) -> Option<String> {
+pub fn selection_text(
+    model: &TextModel,
+    folds: &[Fold],
+    start: usize,
+    end: usize,
+) -> Option<String> {
     if !any_collapsed(folds) {
         return None;
     }
@@ -264,33 +271,93 @@ pub fn selection_text(model: &TextModel, folds: &[Fold], start: usize, end: usiz
         return Some(model.text().to_owned());
     }
 
-    let mut out: Vec<&str> = Vec::new();
-    let mut offset = 0usize; // the UTF-16 offset of the current view line's first char
-    for entry in plan {
-        match entry {
+    // Walk the painted view rows in order, in the selection's direction: the slice of
+    // every touched row is appended as-is and a row break is appended exactly when the
+    // selection covers it, so partial multi-line selections keep their leading and
+    // trailing `\n` instead of losing them at the row boundaries.
+    let (from, to) = (start.min(end), end.max(start));
+    let mut out = String::new();
+    let mut view_off = 0usize; // the UTF-16 offset of the current view row's first char
+    let painted: Vec<ViewLine> =
+        plan.into_iter().filter(|e| !matches!(e, ViewLine::Hidden(_))).collect();
+    let last = painted.len().saturating_sub(1);
+    for (idx, entry) in painted.into_iter().enumerate() {
+        let row_end = match entry {
             ViewLine::Doc(i) => {
                 let text = model.line_text(i);
                 let width = text_width(text);
-                if offset < end && start < offset + width {
-                    let from = start.saturating_sub(offset);
-                    let to = (end - offset).min(width);
-                    out.push(utf16_slice(text, from, to));
+                let from = from.max(view_off);
+                let to = to.min(view_off + width);
+                if from < to {
+                    out.push_str(utf16_slice(text, from - view_off, to - view_off));
                 }
-                offset += width + 1; // the content and its line break
+                view_off + width
             }
             ViewLine::Marker(line_start, line_end) => {
-                if offset < end && start < offset + 1 {
-                    // The marker stands for the whole fold: start line and hidden lines.
+                if from < view_off + 1 && to > view_off {
+                    // The marker stands for the whole fold: its rows are appended, the
+                    // inner breaks included; the row's own break follows below.
                     for line in line_start..=line_end {
-                        out.push(model.line_text(line));
+                        out.push_str(model.line_text(line));
+                        out.push('\n');
                     }
+                    out.truncate(out.len() - 1);
                 }
-                offset += 2; // the marker char and its line break
+                view_off + 1
             }
-            ViewLine::Hidden(_) => {} // hidden content is unreachable in the view
+            ViewLine::Hidden(_) => continue, // hidden content is unreachable in the view
+        };
+        // The break after the row sits at `row_end` in the view; the selection carries
+        // it when it covers that offset (but not past the last painted row).
+        if idx < last && row_end >= from && row_end < to {
+            out.push('\n');
+        }
+        view_off = row_end + 1;
+    }
+    Some(out)
+}
+
+/// Maps a UTF-16 range of the document onto the view. `None` when either end falls
+/// inside a collapsed fold's hidden lines: the view has no character there, so the
+/// textarea cannot select it (a search match inside a hidden line). With nothing
+/// collapsed the view *is* the document and the range maps to itself.
+pub fn map_doc_range(
+    model: &TextModel,
+    folds: &[Fold],
+    from: usize,
+    to: usize,
+) -> Option<(usize, usize)> {
+    let Some(plan) = view_plan(folds, model.line_count()) else {
+        return Some((from, to)); // nothing collapsed: the view is the document
+    };
+    let mut doc = 0usize; // the document UTF-16 offset of the current line's first char
+    let mut view = 0usize; // the view UTF-16 offset of the current line's first char
+    for entry in &plan {
+        match entry {
+            ViewLine::Doc(i) => {
+                let len = model.line_text(*i).encode_utf16().count();
+                // A range inside one painted line maps by its offset within the row; a
+                // range that starts or ends elsewhere (another line, a fold) has no view
+                // representation and stays unmapped.
+                if from >= doc && to <= doc + len {
+                    return Some((view + from - doc, view + to - doc));
+                }
+                doc += len + 1;
+                view += len + 1;
+            }
+            // The marker row and the hidden lines carry no document text: the doc
+            // cursor advances over the fold's lines, the view cursor only over the
+            // marker's painted row and the break after it.
+            ViewLine::Marker(start, _) => {
+                doc += model.line_text(*start).encode_utf16().count() + 1;
+                view += 2;
+            }
+            ViewLine::Hidden(start) => {
+                doc += model.line_text(*start).encode_utf16().count() + 1;
+            }
         }
     }
-    Some(out.join("\n"))
+    None
 }
 
 /// The `start..end` UTF-16 code unit range of `text` removed; offsets clamp to the text's
@@ -306,22 +373,59 @@ pub fn remove_view_range(text: &str, start: usize, end: usize) -> String {
     out
 }
 
-/// The closing tag of `line`'s first opening tag — `</a>` — or `None` when the line
-/// carries no opening tag (a JSON object fold, a comment, malformed input). The marker
-/// row paints it after the ellipsis, in the tag colour.
+/// The closing tag of `line`'s fold — `</a>` — or `None` when the line carries no
+/// foldable opening construct. Self-closing tags on the line are skipped (they open no
+/// region), a tag whose `>` lands on a later line still names its fold, and a line whose
+/// fold is a `<!--` comment mirrors `-->`. The marker row paints it after the ellipsis.
 pub fn close_tag(line: &str) -> Option<String> {
-    for (pos, ch) in line.char_indices() {
-        if ch != '<' {
+    // The opening tags still unmatched on the line: a closer pops its opener, so a
+    // line like `<a></a><b>...` folds `<b>` and mirrors `</b>`.
+    let mut open: Vec<&str> = Vec::new();
+    let mut i = 0usize;
+    while i < line.len() {
+        let rest = &line[i..];
+        if !rest.starts_with('<') {
+            match rest.find('<') {
+                Some(rel) => i += rel,
+                None => break,
+            }
             continue;
         }
-        if let Some((Some(_), name, false, _)) = scan_tag(line, pos) {
-            if name.is_empty() {
-                continue; // not a tag: a comment, a PI, a doctype
+        if rest.starts_with("<!--") {
+            match rest[4..].find("-->") {
+                // A comment closed on the line folds nothing; keep scanning after it.
+                Some(rel) => i += 4 + rel + 3,
+                // The fold is the comment: its mirror is `-->`.
+                None => return Some("-->".to_owned()),
             }
-            return Some(format!("</{name}>"));
+            continue;
         }
+        if let Some((end, name, closing, _)) = scan_tag(line, i) {
+            if !name.is_empty() {
+                if closing {
+                    if let Some(idx) = open.iter().rposition(|n| *n == name) {
+                        open.remove(idx);
+                    }
+                } else {
+                    // A self-closing tag opens no region; the check is byte-based
+                    // because `end - 2` need not be a char boundary (`<a é>`).
+                    let self_closing =
+                        end.is_some_and(|end| end >= 2 && &line.as_bytes()[end - 2..end] == b"/>");
+                    if !self_closing {
+                        open.push(name);
+                    }
+                }
+            }
+            match end {
+                Some(end) => i = end,
+                // The tag runs past the line end: the rest of the line belongs to it.
+                None => break,
+            }
+            continue;
+        }
+        i += 1;
     }
-    None
+    open.last().map(|name| format!("</{name}>"))
 }
 
 /// The closing bracket of a JSON fold's end line — `}` or `]` — or `None` when the end
@@ -413,7 +517,9 @@ fn scan_tag(line: &str, start: usize) -> Option<(Option<usize>, &str, bool, Opti
 /// Opening tags matched to closing tags, plus multi-line `<!--` comments. A tag whose `>`
 /// lands on a later line (attributes wrapped across lines) is tracked across the lines it
 /// spans: `open_tag` holds its name, the line it started on and whether it closes, and
-/// `in_quote` the attribute quote left open at a line break.
+/// `in_quote` the attribute quote left open at a line break. Multi-line CDATA sections and
+/// processing instructions / doctypes carry `in_cdata` / `in_pi` so their content is never
+/// mistaken for markup.
 fn xml(text: &str) -> Vec<Fold> {
     let mut folds = Vec::new();
     let mut stack: Vec<(&str, usize)> = Vec::new();
@@ -421,11 +527,34 @@ fn xml(text: &str) -> Vec<Fold> {
     let mut comment_start = 0usize;
     let mut open_tag: Option<(&str, usize, bool)> = None;
     let mut in_quote: Option<u8> = None;
+    let mut in_cdata = false;
+    let mut in_pi = false;
 
     for (line_idx, line) in text.split('\n').enumerate() {
         let len = line.len();
         let bytes = line.as_bytes();
         let mut i = 0usize;
+
+        // A CDATA section or a PI / doctype opened on an earlier line resumes here:
+        // skip past its terminator, the content in between is not markup.
+        if in_cdata {
+            match line[i..].find("]]>") {
+                Some(rel) => {
+                    in_cdata = false;
+                    i += rel + 3;
+                }
+                None => continue,
+            }
+        }
+        if in_pi {
+            match line[i..].find('>') {
+                Some(rel) => {
+                    in_pi = false;
+                    i += rel + 1;
+                }
+                None => continue,
+            }
+        }
 
         // A tag opened on an earlier line resumes here: scan for its `>`, quote-aware.
         if let Some((name, start, closing)) = open_tag {
@@ -442,7 +571,12 @@ fn xml(text: &str) -> Vec<Fold> {
                             open_tag = None;
                             if closing {
                                 if let Some(pos) = stack.iter().rposition(|(n, _)| *n == name) {
-                                    let (_, opener) = stack.remove(pos);
+                                    let (_, opener) = stack[pos].clone();
+                                    // Malformed nesting (`<a><b></a>`): the tags opened
+                                    // after `a` are implied closed, so they cannot pair
+                                    // with a later closer and create a false fold.
+                                    stack.truncate(pos + 1);
+                                    stack.remove(pos);
                                     push(&mut folds, opener, line_idx);
                                 }
                             } else if !(i > 0 && bytes[i - 1] == b'/') {
@@ -488,13 +622,20 @@ fn xml(text: &str) -> Vec<Fold> {
             } else if rest.starts_with("<![CDATA[") {
                 match rest[9..].find("]]>") {
                     Some(rel) => i += 9 + rel + 3,
-                    None => break,
+                    None => {
+                        in_cdata = true; // the section runs past the end of the line
+                        break;
+                    }
                 }
             } else if rest.starts_with("<?") || rest.starts_with("<!") {
-                // Processing instruction / doctype: skip to its `>`.
+                // A processing instruction / doctype: skip to its `>`, which may land
+                // on a later line.
                 match rest.find('>') {
                     Some(rel) => i += rel + 1,
-                    None => break,
+                    None => {
+                        in_pi = true;
+                        break;
+                    }
                 }
             } else if rest.starts_with('<')
                 && rest.len() > 1
@@ -502,11 +643,18 @@ fn xml(text: &str) -> Vec<Fold> {
             {
                 match scan_tag(line, i) {
                     Some((Some(end), name, closing, _)) => {
-                        let self_closing = end >= 2 && line[end - 2..end] == *"/>";
+                        // The check is byte-based: `end - 2` need not be a char
+                        // boundary (`<a é>`).
+                        let self_closing = end >= 2 && &line.as_bytes()[end - 2..end] == b"/>";
                         if closing {
                             // Pop to a matching name; an unmatched closer is ignored.
+                            // Malformed nesting (`<a><b></a>`): the tags opened after
+                            // `a` are implied closed, so they cannot pair with a
+                            // later closer and create a false fold.
                             if let Some(pos) = stack.iter().rposition(|(n, _)| *n == name) {
-                                let (_, start) = stack.remove(pos);
+                                let (_, start) = stack[pos].clone();
+                                stack.truncate(pos + 1);
+                                stack.remove(pos);
                                 push(&mut folds, start, line_idx);
                             }
                         } else if !self_closing {
@@ -699,6 +847,61 @@ mod tests {
         assert_eq!(folds_of(&compute(text, "json")), vec![(0, 4)]);
     }
 
+    #[test]
+    fn adjacent_collapsed_folds_keep_their_own_markers() {
+        // Two folds back to back: the second starts right at the first one's hidden
+        // region's end, so it is its own marker, not a nested one.
+        let text = "<a>\n  x\n</a>\n<b>\n  y\n</b>";
+        let model = TextModel::new(text);
+        let mut folds = compute(text, "xml");
+        assert_eq!(folds_of(&folds), vec![(0, 2), (3, 5)]);
+        folds[0].collapsed = true;
+        folds[1].collapsed = true;
+        let view = project(&model, &folds).unwrap();
+        assert_eq!(view.matches(FOLD_MARKER).count(), 2);
+        // The edit still round-trips: both markers expand back to their own lines.
+        assert_eq!(expand(&model, &folds, &view).unwrap(), text);
+    }
+
+    #[test]
+    fn xml_self_closing_check_is_byte_safe() {
+        // `<a é>`: `end - 2` lands inside the two-byte `é`; the byte-based check must
+        // not panic on the char boundary.
+        let folds = compute("<a é>\n<b>\n</b>", "xml");
+        assert_eq!(folds_of(&folds), vec![(1, 2)]);
+    }
+
+    #[test]
+    fn xml_malformed_nesting_does_not_create_false_folds() {
+        // `</a>` implies the inner `<b>` closed: the later `</b>` matches nothing
+        // instead of pairing with the abandoned opener.
+        let folds = compute("<a>\n<b>\n</a>\n</b>", "xml");
+        assert_eq!(folds_of(&folds), vec![(0, 2)]);
+    }
+
+    #[test]
+    fn xml_cdata_content_is_not_markup() {
+        // The `</a>` inside the CDATA section is content, not the fold's closer.
+        let text = "<a>\n<![CDATA[\n</a>\n]]>\n<b>\n</b>";
+        let folds = compute(text, "xml");
+        assert_eq!(folds_of(&folds), vec![(4, 5)]);
+    }
+
+    #[test]
+    fn xml_processing_instruction_may_span_lines() {
+        // The PI's `>` lands on the next line: the `</a>` inside it is not markup.
+        let text = "<a>\n<?pi\n</a>?>\n<b>\n</b>";
+        let folds = compute(text, "xml");
+        assert_eq!(folds_of(&folds), vec![(3, 4)]);
+    }
+
+    #[test]
+    fn xml_doctype_may_span_lines() {
+        let text = "<a>\n<!DOCTYPE html\n  PUBLIC \"x\">\n</a>";
+        let folds = compute(text, "xml");
+        assert_eq!(folds_of(&folds), vec![(0, 3)]);
+    }
+
     fn folds_of(folds: &[Fold]) -> Vec<(usize, usize)> {
         folds.iter().map(|f| (f.start, f.end)).collect()
     }
@@ -781,6 +984,28 @@ mod tests {
     }
 
     #[test]
+    fn map_doc_range_maps_visible_lines_and_skips_hidden_ones() {
+        let text = "<a>\n  x\n</a>\nrest";
+        let model = TextModel::new(text);
+        let mut folds = compute(text, "xml");
+        assert_eq!(folds_of(&folds), vec![(0, 2)]);
+
+        // Nothing collapsed: the view is the document, ranges map as-is.
+        assert_eq!(map_doc_range(&model, &folds, 13, 17), Some((13, 17)));
+
+        folds[0].collapsed = true;
+        // The view is `<marker>\nrest`: `rest` sits at view offset 2.
+        assert_eq!(project(&model, &folds).unwrap(), "\u{E000}\nrest");
+        assert_eq!(map_doc_range(&model, &folds, 13, 17), Some((2, 6)));
+
+        // Matches inside the hidden lines — or spanning them — have no view characters.
+        assert_eq!(map_doc_range(&model, &folds, 4, 7), None); // `  x`
+        assert_eq!(map_doc_range(&model, &folds, 8, 12), None); // `</a>`
+        assert_eq!(map_doc_range(&model, &folds, 12, 13), None); // the fold's closing break
+        assert_eq!(map_doc_range(&model, &folds, 8, 17), None); // spanning the fold
+    }
+
+    #[test]
     fn selection_text_yields_source_never_markers() {
         let text = "head\n<a>\nmid\n</a>\ntail";
         let model = TextModel::new(text);
@@ -811,6 +1036,31 @@ mod tests {
     }
 
     #[test]
+    fn selection_text_keeps_the_breaks_at_the_selection_edges() {
+        let text = "abc\ndef\n<g>\nx\n</g>";
+        let model = TextModel::new(text);
+        let mut folds = compute(text, "xml");
+        assert_eq!(folds_of(&folds), vec![(2, 4)]);
+        folds[0].collapsed = true;
+        // View: `abc\ndef\n\u{E000}`.
+        let view = project(&model, &folds).unwrap();
+        assert_eq!(view, "abc\ndef\n\u{E000}");
+
+        // A selection ending at the start of the next line keeps its trailing `\n`.
+        assert_eq!(selection_text(&model, &folds, 2, 5).unwrap(), "c\nd");
+        // One that starts on the break keeps its leading `\n`.
+        assert_eq!(selection_text(&model, &folds, 3, 7).unwrap(), "\ndef");
+        // A selection of only the break after a line yields just that break.
+        assert_eq!(selection_text(&model, &folds, 7, 8).unwrap(), "\n");
+        // A selection covering the marker yields the fold's whole source range, and a
+        // selection ending on the marker's own break keeps that break.
+        assert_eq!(selection_text(&model, &folds, 8, 9).unwrap(), "<g>\nx\n</g>");
+        assert_eq!(selection_text(&model, &folds, 5, 9).unwrap(), "ef\n<g>\nx\n</g>");
+        // Reversed offsets select the same span.
+        assert_eq!(selection_text(&model, &folds, 7, 3).unwrap(), "\ndef");
+    }
+
+    #[test]
     fn remove_view_range_drops_the_utf16_span() {
         // Plain removal; offsets clamp to the text's ends.
         assert_eq!(remove_view_range("hello world", 6, 11), "hello ");
@@ -828,12 +1078,32 @@ mod tests {
     #[test]
     fn close_tag_extracts_the_opening_tags_closing_pair() {
         // A namespaced element: the closing tag travels with the opening one.
-        assert_eq!(close_tag("<ns2:EndUserData attr=\"1\">"), Some("</ns2:EndUserData>".to_owned()));
+        assert_eq!(
+            close_tag("<ns2:EndUserData attr=\"1\">"),
+            Some("</ns2:EndUserData>".to_owned())
+        );
         // Indentation before the tag is not part of it.
         assert_eq!(close_tag("  <a href=\"x\">"), Some("</a>".to_owned()));
         // No opening tag: nothing to mirror, the marker falls back to the plain ellipsis.
         assert_eq!(close_tag("{ \"key\": 1 }"), None);
         assert_eq!(close_tag("<!-- comment -->"), None);
+    }
+
+    #[test]
+    fn close_tag_handles_the_fold_shapes_the_scanner_produces() {
+        // A self-closing tag opens no region: the fold belongs to `<b>`.
+        assert_eq!(close_tag("<a/><b>"), Some("</b>".to_owned()));
+        // A closer pops its opener: the unmatched `<b>` is the fold's start.
+        assert_eq!(close_tag("<a></a><b>"), Some("</b>".to_owned()));
+        // A comment left open at the line end is the fold; its mirror is `-->`.
+        assert_eq!(close_tag("  <!-- one"), Some("-->".to_owned()));
+        // A tag whose `>` lands on a later line still names its fold.
+        assert_eq!(close_tag("<ns:Tag"), Some("</ns:Tag>".to_owned()));
+        // A same-line comment before a tag does not shadow the tag.
+        assert_eq!(close_tag("<!-- c --> <a>"), Some("</a>".to_owned()));
+        // The byte-based self-closing check does not panic mid-character: `<a é>` is
+        // an ordinary opening tag, so it still names its fold.
+        assert_eq!(close_tag("<a é>"), Some("</a>".to_owned()));
     }
 
     #[test]

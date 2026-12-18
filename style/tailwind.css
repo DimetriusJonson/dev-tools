@@ -484,6 +484,14 @@ html[data-theme="dark"] {
   background: color-mix(in srgb, var(--panel-bg-hover) 55%, transparent);
 }
 
+/* The sizer's width gives the layer the textarea's content width, so the synced
+   `scrollLeft` has somewhere to travel: without it the layer's scrollWidth equals
+   its clientWidth and the buttons (at `left: 0`) stay pinned while the text scrolls
+   under them. The controller publishes the width as `--ce-fold-w` on every paint. */
+.ce-fold-layer > div {
+  width: var(--ce-fold-w, 100%);
+}
+
 /* The ellipsis between a collapsed fold's tags: the only grey part of its row. */
 .ce-fold-marker {
   color: var(--text-disabled);
@@ -529,6 +537,18 @@ html[data-theme="dark"] {
 
 .ce-textarea::placeholder {
   color: var(--text-disabled);
+}
+
+/* Mid-composition the overlay still shows the pre-composition document while the
+   textarea holds the in-flight IME text: painting both would double the text, and
+   the transparent textarea text would be invisible. The raw textarea text stands
+   in until `compositionend` commits. */
+.ce-root.ce-composing .ce-lines {
+  visibility: hidden;
+}
+
+.ce-root.ce-composing .ce-textarea {
+  color: var(--text);
 }
 
 /* Above the highlight threshold the editor drops the overlay and the gutter; the plain

@@ -12,35 +12,29 @@ pub fn find_matches(text: &str, query: &str) -> Vec<(usize, usize)> {
         return Vec::new();
     }
 
-    // The haystack keeps the original chars (for their UTF-16 lengths) next to their
-    // lowercased forms (for comparison), so a match reports offsets of the real text.
-    let haystack: Vec<(char, char)> = text
-        .chars()
-        .flat_map(|ch| {
-            let lowered: Vec<char> = ch.to_lowercase().collect();
-            // Only single-char folds can align 1:1 with the needle; a char that folds to
-            // several (e.g. `İ`) is compared as-is and simply never matches a fold.
-            if lowered.len() == 1 { vec![(ch, lowered[0])] } else { vec![(ch, ch)] }
-        })
-        .collect();
-
-    let mut matches = Vec::new();
+    // The haystack is the lowercased fold of the text: every char contributes its full
+    // fold, so a char that folds to several units (e.g. `İ` → `i` + combining dot) can
+    // match a query containing the same char. Each folded unit remembers the UTF-16
+    // range of the char it came from, so a match maps back to real text offsets.
+    let mut haystack: Vec<char> = Vec::new();
+    let mut starts: Vec<usize> = Vec::new();
+    let mut ends: Vec<usize> = Vec::new();
     let mut utf16 = 0usize;
-    let mut offsets: Vec<usize> = Vec::new();
-    for (ch, _) in &haystack {
-        offsets.push(utf16);
-        utf16 += ch.len_utf16();
+    for ch in text.chars() {
+        let len = ch.len_utf16();
+        for lowered in ch.to_lowercase() {
+            haystack.push(lowered);
+            starts.push(utf16);
+            ends.push(utf16 + len);
+        }
+        utf16 += len;
     }
 
+    let mut matches = Vec::new();
     let mut i = 0usize;
-    while i < haystack.len() {
-        if haystack[i].1 == needle[0]
-            && i + needle.len() <= haystack.len()
-            && haystack[i..i + needle.len()].iter().zip(needle.iter()).all(|((_, h), n)| h == n)
-        {
-            let from = offsets[i];
-            let to = offsets[i + needle.len() - 1] + haystack[i + needle.len() - 1].0.len_utf16();
-            matches.push((from, to));
+    while i + needle.len() <= haystack.len() {
+        if haystack[i..i + needle.len()].iter().eq(needle.iter()) {
+            matches.push((starts[i], ends[i + needle.len() - 1]));
             i += needle.len();
         } else {
             i += 1;
@@ -69,5 +63,24 @@ mod tests {
     fn empty_query_or_no_match_is_empty() {
         assert!(find_matches("text", "").is_empty());
         assert!(find_matches("text", "zzz").is_empty());
+    }
+
+    #[test]
+    fn chars_that_fold_to_several_units_still_match() {
+        // `İ` folds to `i` + a combining dot: an exact query for it must find it, and
+        // the fold pair matches too.
+        assert_eq!(find_matches("İstanbul", "İ"), vec![(0, 1)]);
+        assert_eq!(find_matches("İstanbul", "i\u{0307}"), vec![(0, 1)]);
+        // `ß` is already lowercase (its *uppercase* is `SS`), so it matches its own
+        // query as-is.
+        assert_eq!(find_matches("straße", "ß"), vec![(4, 5)]);
+    }
+
+    #[test]
+    fn a_match_inside_a_folded_char_maps_to_the_whole_char() {
+        // The query starts at the second unit of `İ`'s fold; the match still maps to
+        // whole chars (the `İ` from offset 1 through the `b` at offset 3).
+        assert_eq!(find_matches("aİb", "\u{0307}b"), vec![(1, 3)]);
+        assert!(find_matches("İİ", "zz").is_empty());
     }
 }

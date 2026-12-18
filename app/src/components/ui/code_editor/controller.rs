@@ -22,6 +22,9 @@ use super::syntax::Lexer;
 /// per-keystroke funnel (it repaints on an explicit action only), so size never degrades
 /// it; the thresholds are an editing-cost guard, not a rendering limit.
 const PLAIN_LINE_THRESHOLD: usize = 20_000;
+/// The byte limit counts UTF-8 **bytes**, not characters: multibyte text (Cyrillic, CJK)
+/// reaches it sooner than a "1 MB" reading suggests. That is deliberate — the guard is an
+/// editing-cost limit over what the browser has to lay out, and bytes are what it lays out.
 const PLAIN_BYTE_THRESHOLD: usize = 1_000_000;
 
 /// Everything the editor paints: the text model plus the decoration on top of it.
@@ -103,21 +106,37 @@ impl EditorController {
 
     /// Replaces the text of the model and re-runs an active search against the new text.
     /// The folds are recomputed for the new text (and unfolded); the language switch
-    /// keeps its own funnel. Does not touch the textarea: the DOM is the source of truth
-    /// for what the user typed, so this only keeps the model in step with it.
+    /// keeps its own funnel. The textarea is re-projected onto the new view: the model
+    /// is the source of truth here, and a textarea still holding an old collapsed view
+    /// (with its markers) must not keep them — the next commit would read the markers
+    /// as document text.
     pub fn set_text(&self, text: &str) {
-        let mut state = self.state.lock().unwrap();
-        if state.model.text() == text {
-            return;
+        {
+            let mut state = self.state.lock().unwrap();
+            if state.model.text() == text {
+                return;
+            }
+            state.model = TextModel::new(text);
+            state.painted = false;
+            state.folds = fold::compute(text, &state.lang);
+            if !state.query.is_empty() {
+                state.matches = find_matches(state.model.text(), &state.query);
+                // The document changed under the query: the active match is stale, so the
+                // navigation restarts at the first one (the count reflects the new text).
+                state.active = 0;
+            } else {
+                state.matches = Vec::new();
+            }
         }
-        state.model = TextModel::new(text);
-        state.painted = false;
-        state.folds = fold::compute(text, &state.lang);
-        if !state.query.is_empty() {
-            state.matches = find_matches(state.model.text(), &state.query);
-            state.active = 0;
-        } else {
-            state.matches = Vec::new();
+        if let Some(textarea) = self.textarea_ref.get_untracked() {
+            let view = {
+                let state = self.state.lock().unwrap();
+                fold::project(&state.model, &state.folds)
+                    .unwrap_or_else(|| state.model.text().to_owned())
+            };
+            if textarea.value() != view {
+                let _ = textarea.set_value(&view);
+            }
         }
     }
 
@@ -164,6 +183,9 @@ impl EditorController {
         if state.is_plain() {
             let _ = root.class_list().add_1("ce-plain");
             state.painted = true;
+            // Repainting reflows the layers' content, so the scroll position is copied
+            // back here too: a repaint while scrolled would otherwise reset the layers.
+            self.sync_scroll();
             return;
         }
         let _ = root.class_list().remove_1("ce-plain");
@@ -184,8 +206,25 @@ impl EditorController {
             plan.as_deref(),
         );
         lines_el.set_inner_html(&html);
-        self.align_overlay();
+
+        // The fold layer only scrolls horizontally while its content is wider than the
+        // layer itself: give the sizer the textarea's content width (through the
+        // `--ce-fold-w` variable), so the synced `scrollLeft` has the same range to
+        // travel and the buttons follow the text instead of staying pinned.
+        if let (Some(layer), Some(textarea)) =
+            (self.fold_layer_ref.get_untracked(), self.textarea_ref.get_untracked())
+        {
+            // `(*layer)` reaches the inherent `web_sys` `style()`, as in `align_overlay`.
+            let _ = (*layer)
+                .style()
+                .set_property("--ce-fold-w", &format!("{}px", textarea.scroll_width()));
+        }
+
         state.painted = true;
+        // The overlay HTML was just replaced, which resets both layers' scroll; copy the
+        // textarea's position back so a repaint while scrolled keeps the painted lines
+        // and the fold buttons under the caret.
+        self.sync_scroll();
     }
 
     /// Toggles the fold starting at document line `line`. The textarea value follows the
@@ -206,7 +245,21 @@ impl EditorController {
             // collapsed view with its marker line.
             let view = fold::project(&state.model, &state.folds)
                 .unwrap_or_else(|| state.model.text().to_owned());
+            // Setting the value programmatically drops the selection to the end; remember
+            // where the user was and put it (clamped to the new view) back, so a fold
+            // toggle does not throw the caret across the document.
+            let sel = (
+                textarea.selection_start().ok().flatten().map(|v| v as usize),
+                textarea.selection_end().ok().flatten().map(|v| v as usize),
+            );
             let _ = textarea.set_value(&view);
+            // The view's markers are BMP characters, so its UTF-16 length is the clamp
+            // bound for the selection offsets web-sys reports.
+            let limit = view.encode_utf16().count();
+            if let (Some(from), Some(to)) = (sel.0, sel.1) {
+                let _ = textarea.set_selection_start(Some(from.min(limit) as u32));
+                let _ = textarea.set_selection_end(Some(to.min(limit) as u32));
+            }
         }
         self.render();
         // Swapping the value reflows the textarea's scroll range and re-rendering the fold
@@ -232,23 +285,37 @@ impl EditorController {
     }
 
     /// Moves the active match by `delta` (wrapping around), selects it in the textarea and
-    /// scrolls it into view.
+    /// scrolls it into view. A match inside a collapsed fold's hidden lines has no
+    /// characters in the view and cannot be selected, so navigation steps over it to the
+    /// next match the view can show; when none can, the active match stays put.
     pub fn goto_match(&self, delta: isize) {
         let range = {
             let mut state = self.state.lock().unwrap();
             if state.matches.is_empty() {
                 return;
             }
-            state.active =
-                (state.active as isize + delta).rem_euclid(state.matches.len() as isize) as usize;
-            state.matches[state.active]
+            let count = state.matches.len() as isize;
+            let mut idx = state.active as isize;
+            let mut found = None;
+            for _ in 0..state.matches.len() {
+                idx = (idx + delta).rem_euclid(count);
+                let (from, to) = state.matches[idx as usize];
+                if fold::map_doc_range(&state.model, &state.folds, from, to).is_some() {
+                    found = Some(idx as usize);
+                    break;
+                }
+            }
+            let Some(found) = found else { return };
+            state.active = found;
+            let (from, to) = state.matches[found];
+            fold::map_doc_range(&state.model, &state.folds, from, to)
         };
+        let Some((from, to)) = range else { return };
 
         if let Some(textarea) = self.textarea_ref.get_untracked() {
             // Focus first: a focused textarea scrolls its selection into view itself, so
             // the caret and the view stay together.
             let _ = textarea.focus();
-            let (from, to) = range;
             let _ = textarea.set_selection_start(Some(from as u32));
             let _ = textarea.set_selection_end(Some(to as u32));
         }
@@ -259,10 +326,9 @@ impl EditorController {
     /// The textarea has no bottom border or padding, so the difference between the root's
     /// and the textarea's client height is exactly the scrollbar.
     fn scrollbar_height(&self) -> i32 {
-        let (Some(root), Some(textarea)) = (
-            self.root_ref.get_untracked(),
-            self.textarea_ref.get_untracked(),
-        ) else {
+        let (Some(root), Some(textarea)) =
+            (self.root_ref.get_untracked(), self.textarea_ref.get_untracked())
+        else {
             return 0;
         };
         (root.client_height() as i32 - textarea.client_height()).max(0)
@@ -274,8 +340,7 @@ impl EditorController {
     /// equal to the textarea's content box.
     fn align_overlay(&self) {
         let bar = self.scrollbar_height();
-        let layers =
-            [self.lines_ref.get_untracked(), self.fold_layer_ref.get_untracked()];
+        let layers = [self.lines_ref.get_untracked(), self.fold_layer_ref.get_untracked()];
         for layer in layers.into_iter().flatten() {
             // `(*layer)` reaches the inherent `web_sys` `style()`; the bare call would
             // resolve to the tachys `ElementExt::style` attribute helper instead.
@@ -320,6 +385,10 @@ mod tests {
         // More than `PLAIN_LINE_THRESHOLD` lines trips the size guard.
         let big = "x\n".repeat(PLAIN_LINE_THRESHOLD + 1);
         assert!(EditorState::new(&big, "text", false).is_plain());
+        // The byte limit counts UTF-8 bytes: a single line of multibyte text over the
+        // limit is already plain, long before any character count would suggest it.
+        let multibyte = "я".repeat(PLAIN_BYTE_THRESHOLD / 2 + 1);
+        assert!(EditorState::new(&multibyte, "text", false).is_plain());
         // The read-only editor repaints on explicit actions only, so it keeps its overlay.
         assert!(!EditorState::new(&big, "text", true).is_plain());
     }

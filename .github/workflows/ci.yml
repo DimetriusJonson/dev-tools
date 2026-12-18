@@ -39,7 +39,9 @@ jobs:
           cargo check -p app --target wasm32-unknown-unknown
 
       - name: Run the tests
-        run: cargo test -p model
+        run: |
+          cargo test -p model
+          cargo test -p app --lib
 
       - name: Validate the localized release notes
         run: |

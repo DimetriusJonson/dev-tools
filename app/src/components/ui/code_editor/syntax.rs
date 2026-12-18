@@ -1,8 +1,9 @@
 //! Line-oriented syntax highlighting for the languages the app uses: `xml`/`html` (one
 //! lexer — HTML is XML-ish enough) and `json`. Unknown languages get no tokens at all.
 //!
-//! The only state carried between lines is an open `<!--` comment block; JSON strings may
-//! not span lines, and CDATA/doctype tokens are line-local by contract.
+//! The state carried between lines is whatever opens and does not close on one: an open
+//! `<!--` comment block, a `<![CDATA[` section, or a `<?`/`<!` processing instruction /
+//! doctype. JSON strings may not span lines.
 
 /// A highlighted span of one line: `[from, to)` in bytes of that line plus a CSS class.
 pub struct Token {
@@ -22,6 +23,8 @@ pub const CLS_COMMENT: &str = "tok-comment";
 #[derive(Default, Clone)]
 pub struct Lexer {
     xml_in_comment: bool,
+    xml_in_cdata: bool,
+    xml_in_pi: bool,
 }
 
 impl Lexer {
@@ -70,6 +73,42 @@ impl Lexer {
                 continue;
             }
 
+            // A `<![CDATA[` section opened on an earlier line resumes here: everything
+            // up to its `]]>` is content, not markup.
+            if self.xml_in_cdata {
+                match line[i..].find("]]>") {
+                    Some(rel) => {
+                        let to = i + rel + 3;
+                        tokens.push(Token { from: i, to, class: CLS_STRING });
+                        self.xml_in_cdata = false;
+                        i = to;
+                    }
+                    None => {
+                        tokens.push(Token { from: i, to: bytes.len(), class: CLS_STRING });
+                        break;
+                    }
+                }
+                continue;
+            }
+
+            // A processing instruction / doctype opened on an earlier line resumes
+            // here: it runs to its `>`, whatever sits in between.
+            if self.xml_in_pi {
+                match line[i..].find('>') {
+                    Some(rel) => {
+                        let to = i + rel + 1;
+                        tokens.push(Token { from: i, to, class: CLS_COMMENT });
+                        self.xml_in_pi = false;
+                        i = to;
+                    }
+                    None => {
+                        tokens.push(Token { from: i, to: bytes.len(), class: CLS_COMMENT });
+                        break;
+                    }
+                }
+                continue;
+            }
+
             let rest = &line[i..];
             if rest.starts_with("<!--") {
                 match rest[4..].find("-->") {
@@ -85,19 +124,21 @@ impl Lexer {
                     }
                 }
             } else if rest.starts_with("<![CDATA[") {
-                match rest[5..].find("]]>") {
+                match rest[9..].find("]]>") {
                     Some(rel) => {
-                        let to = i + 5 + rel + 3;
+                        let to = i + 9 + rel + 3;
                         tokens.push(Token { from: i, to, class: CLS_STRING });
                         i = to;
                     }
                     None => {
                         tokens.push(Token { from: i, to: bytes.len(), class: CLS_STRING });
+                        self.xml_in_cdata = true;
                         break;
                     }
                 }
             } else if rest.starts_with("<?") || rest.starts_with("<!") {
-                // Processing instruction / doctype: up to the next `>`.
+                // Processing instruction / doctype: up to the next `>`, which may land
+                // on a later line.
                 match rest.find('>') {
                     Some(rel) => {
                         let to = i + rel + 1;
@@ -106,6 +147,7 @@ impl Lexer {
                     }
                     None => {
                         tokens.push(Token { from: i, to: bytes.len(), class: CLS_COMMENT });
+                        self.xml_in_pi = true;
                         break;
                     }
                 }
@@ -294,6 +336,40 @@ mod tests {
         let tokens = lexer.lex_line("html", line);
         assert!(tokens.iter().any(|t| t.class == CLS_COMMENT));
         assert!(tokens.iter().any(|t| t.class == CLS_STRING));
+    }
+
+    #[test]
+    fn cdata_spanning_lines_is_content_not_markup() {
+        let mut lexer = Lexer::new();
+        lexer.lex_line("xml", "<root>");
+        let l1 = lexer.lex_line("xml", "<![CDATA[");
+        assert!(!l1.is_empty() && l1.iter().all(|t| t.class == CLS_STRING));
+        // The line below is CDATA content: its `<fake>` must not tokenize as a tag.
+        let l2 = lexer.lex_line("xml", "<fake> still content");
+        assert!(l2.iter().all(|t| t.class == CLS_STRING));
+        // The closing `]]>` ends the section; markup after it is markup again.
+        let l3 = lexer.lex_line("xml", "]]> <a>");
+        assert!(l3.iter().any(|t| t.class == CLS_STRING && t.from == 0 && t.to == 3));
+        assert!(l3.iter().any(|t| t.class == CLS_TAG));
+    }
+
+    #[test]
+    fn processing_instruction_and_doctype_may_span_lines() {
+        let mut lexer = Lexer::new();
+        lexer.lex_line("xml", "<root>");
+        lexer.lex_line("xml", "<?pi version=");
+        // The PI runs to its `>` on this line; the tag after it is markup again.
+        let l2 = lexer.lex_line("xml", "\"1.0\"?> <a>");
+        assert!(l2.iter().any(|t| t.class == CLS_COMMENT && t.from == 0));
+        assert!(l2.iter().any(|t| t.class == CLS_TAG));
+
+        let mut lexer = Lexer::new();
+        lexer.lex_line("html", "<!DOCTYPE html");
+        // The doctype's internal subset runs past the line's end.
+        let l2 = lexer.lex_line("html", "  PUBLIC \"x\">");
+        assert!(l2.iter().all(|t| t.class == CLS_COMMENT));
+        let l3 = lexer.lex_line("html", "<a>");
+        assert!(l3.iter().any(|t| t.class == CLS_TAG));
     }
 
     #[test]

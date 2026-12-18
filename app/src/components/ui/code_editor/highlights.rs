@@ -40,10 +40,14 @@ pub fn split_highlights(
         }
 
         if highlight.line {
-            // A line highlight paints every line its range touches.
-            let last_offset = model.len_utf16().saturating_sub(1);
-            let first = model.line_at_utf16(highlight.from.min(last_offset));
-            let last = model.line_at_utf16(highlight.to.saturating_sub(1).min(last_offset));
+            // A line highlight paints every line its range touches. Clamped and dropped
+            // like a mark range, so a stale or empty highlight paints nothing instead of
+            // the first or last line.
+            let Some((from, to)) = model.clamp_range(highlight.from, highlight.to) else {
+                continue;
+            };
+            let first = model.line_at_utf16(from);
+            let last = model.line_at_utf16(to - 1);
             for line in first..=last {
                 per_line[line].line_classes.push(highlight.class);
             }
@@ -140,5 +144,30 @@ mod tests {
             ],
         );
         assert_eq!(decor, vec![LineDecor::default()]);
+    }
+
+    #[test]
+    fn line_highlights_are_clamped_and_dropped_like_marks() {
+        let model = super::super::model::TextModel::new("one\ntwo");
+        let decor = split_highlights(
+            &model,
+            &[
+                // Stale: entirely past the text — dropped, the last line stays clean.
+                EditorHighlight { from: 50, to: 99, line: true, class: "stale" },
+                // Empty: touches no range — dropped, the first line stays clean.
+                EditorHighlight { from: 0, to: 0, line: true, class: "empty" },
+                // Inverted — dropped.
+                EditorHighlight { from: 3, to: 1, line: true, class: "inverted" },
+            ],
+        );
+        assert_eq!(decor, vec![LineDecor::default(); model.line_count()]);
+
+        // A range running past the end clamps to the text instead of painting past it.
+        let decor = split_highlights(
+            &model,
+            &[EditorHighlight { from: 6, to: 99, line: true, class: "edge" }],
+        );
+        assert_eq!(decor[1].line_classes, vec!["edge"]);
+        assert_eq!(decor[0].line_classes, Vec::<&str>::new());
     }
 }

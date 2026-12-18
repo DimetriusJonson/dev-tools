@@ -44,17 +44,19 @@ pub fn CodeEditor(
     let fold_layer_ref = NodeRef::<Div>::new();
     let search_input_ref = NodeRef::<Input>::new();
 
-    let state =
-        Arc::new(Mutex::new(EditorState::new(&value.get_untracked(), &lang.get_untracked(), read_only)));
-    let controller = EditorController::new(
-        state.clone(),
-        lines_ref,
-        textarea_ref,
-        root_ref,
-        fold_layer_ref,
-    );
+    let state = Arc::new(Mutex::new(EditorState::new(
+        &value.get_untracked(),
+        &lang.get_untracked(),
+        read_only,
+    )));
+    let controller =
+        EditorController::new(state.clone(), lines_ref, textarea_ref, root_ref, fold_layer_ref);
 
     let (search_open, set_search_open) = signal(false);
+    // An external `value` that arrived while the IME was composing: it is held aside and
+    // applied when the composition ends, since a commit from the textarea would
+    // otherwise overwrite it with the in-flight composition.
+    let pending_value: RwSignal<Option<String>> = RwSignal::new(None);
     // `(active, total)` of the search, `(0, 0)` when nothing matches.
     let (search_count, set_search_count) = signal((0usize, 0usize));
 
@@ -76,18 +78,15 @@ pub fn CodeEditor(
 
             // The textarea holds the view: with collapsed folds its value carries the
             // marker lines, spliced back into the document here. An edit that broke the
-            // marker structure takes the text as-is and unfolds everything.
+            // marker structure cannot be mapped back: taking the view as-is would drop
+            // the hidden lines and leak the markers into the document, so the edit is
+            // rejected and the model stands.
             let doc = {
                 let mut state = state.lock().unwrap();
                 if fold::any_collapsed(&state.folds) {
                     match fold::expand(&state.model, &state.folds, &view) {
                         Some(doc) => doc,
-                        None => {
-                            for f in &mut state.folds {
-                                f.collapsed = false;
-                            }
-                            view.to_owned()
-                        }
+                        None => state.model.text().to_owned(),
                     }
                 } else {
                     view
@@ -95,6 +94,18 @@ pub fn CodeEditor(
             };
 
             controller.set_text(&doc);
+            // A rejected edit left the model untouched, so `set_text` did nothing and the
+            // textarea still holds the broken view: repaint it from the model.
+            if let Some(textarea) = textarea_ref.get_untracked() {
+                let projected = {
+                    let state = state.lock().unwrap();
+                    fold::project(&state.model, &state.folds)
+                        .unwrap_or_else(|| state.model.text().to_owned())
+                };
+                if textarea.value() != projected {
+                    let _ = textarea.set_value(&projected);
+                }
+            }
             set_value.set(doc);
 
             let query = state.lock().unwrap().query.clone();
@@ -124,19 +135,30 @@ pub fn CodeEditor(
     };
 
     let open_search = {
-        let controller = controller.clone();
-        UnsyncCallback::new(move |()| {
+        UnsyncCallback::new(move |_| {
             set_search_open.set(true);
-            set_search_count.set(controller.search_stats());
-            if let Some(input) = search_input_ref.get_untracked() {
-                let _ = input.focus();
-            }
         })
     };
 
+    // The search panel is mounted by a `<Show>`, so the input does not exist when
+    // `open_search` runs: focus it once the panel is up (the immediate lookup in
+    // `open_search` would find nothing on the first open).
+    Effect::new(move || {
+        if search_open.get() {
+            if let Some(input) = search_input_ref.get() {
+                let _ = input.focus();
+            }
+        }
+    });
+
     let close_search = {
         let controller = controller.clone();
-        UnsyncCallback::new(move |()| {
+        UnsyncCallback::new(move |_| {
+            // Nothing to close: skipping keeps a stray Escape on the textarea from
+            // clearing the query and re-rendering for nothing.
+            if !search_open.get() {
+                return;
+            }
             set_search_open.set(false);
             controller.run_search("");
             set_search_count.set((0, 0));
@@ -155,6 +177,19 @@ pub fn CodeEditor(
         })
     };
 
+    // Navigation started from the search panel (Enter, F3 or the ‹/› buttons): the
+    // focus must stay in the search field, so the next keystrokes keep typing the
+    // query instead of editing the document over the selected match.
+    let navigate_from_search = {
+        let navigate = navigate.clone();
+        UnsyncCallback::new(move |delta: isize| {
+            navigate.run(delta);
+            if let Some(input) = search_input_ref.get_untracked() {
+                let _ = input.focus();
+            }
+        })
+    };
+
     let on_search_input = {
         let controller = controller.clone();
         UnsyncCallback::new(move |()| {
@@ -169,28 +204,34 @@ pub fn CodeEditor(
         let navigate = navigate.clone();
         let close_search = close_search.clone();
         move |ev: KeyboardEvent| {
-            if ev.ctrl_key() && matches!(ev.key().as_str(), "f" | "F") {
+            // Ctrl on Linux/Windows, Cmd on macOS: without the meta check the browser
+            // would open its own find bar on macOS instead of the editor's.
+            if (ev.ctrl_key() || ev.meta_key()) && matches!(ev.key().as_str(), "f" | "F") {
                 ev.prevent_default();
                 open_search.run(());
             } else if ev.key().as_str() == "F3" {
                 ev.prevent_default();
                 navigate.run(if ev.shift_key() { -1 } else { 1 });
             } else if ev.key().as_str() == "Escape" {
-                ev.prevent_default();
+                // `close_search` ignores the press when the panel is closed.
                 close_search.run(());
             }
         }
     };
 
-    let on_search_keydown = UnsyncCallback::new(move |ev: KeyboardEvent| {
-        if ev.key().as_str() == "Enter" {
-            ev.prevent_default();
-            navigate.run(if ev.shift_key() { -1 } else { 1 });
-        } else if ev.key().as_str() == "Escape" {
-            ev.prevent_default();
-            close_search.run(());
-        }
-    });
+    let on_search_keydown = {
+        let navigate = navigate_from_search.clone();
+        let close_search = close_search.clone();
+        UnsyncCallback::new(move |ev: KeyboardEvent| {
+            if ev.key().as_str() == "Enter" || ev.key().as_str() == "F3" {
+                ev.prevent_default();
+                navigate.run(if ev.shift_key() { -1 } else { 1 });
+            } else if ev.key().as_str() == "Escape" {
+                ev.prevent_default();
+                close_search.run(());
+            }
+        })
+    };
 
     // The fold buttons are painted by the controller, so their clicks are delegated:
     // the layer holds nothing but `button.ce-fold-btn`, each carrying its fold's start
@@ -210,6 +251,12 @@ pub fn CodeEditor(
             };
             ev.stop_propagation();
             controller.toggle_fold(start);
+            // The click leaves the focus on the button (a following Space/Enter would
+            // re-toggle the fold instead of typing): hand the focus back to the
+            // textarea, where the user's next keystroke belongs.
+            if let Some(textarea) = textarea_ref.get_untracked() {
+                let _ = textarea.focus();
+            }
         }
     };
 
@@ -292,6 +339,10 @@ pub fn CodeEditor(
             }
             let next = value.get();
             if state.lock().unwrap().composing {
+                // Mid-composition the textarea holds the in-flight composition: pushing
+                // the external value in would reset the IME. Hold it and apply it when
+                // the composition ends, instead of dropping it on the floor.
+                pending_value.set(Some(next));
                 return;
             }
             if next == state.lock().unwrap().model.text() {
@@ -329,8 +380,8 @@ pub fn CodeEditor(
             }
             state.lang = lang.clone();
             state.folds = fold::compute(state.model.text(), &lang);
-            let desired =
-                fold::project(&state.model, &state.folds).unwrap_or_else(|| state.model.text().to_owned());
+            let desired = fold::project(&state.model, &state.folds)
+                .unwrap_or_else(|| state.model.text().to_owned());
             if let Some(textarea) = textarea_ref.get_untracked() {
                 if textarea.value() != desired {
                     let _ = textarea.set_value(&desired);
@@ -391,12 +442,37 @@ pub fn CodeEditor(
                 on:input=on_input
                 on:compositionstart={
                     let state = state.clone();
-                    move |_ev| state.lock().unwrap().composing = true
+                    let root_ref = root_ref;
+                    move |_ev| {
+                        state.lock().unwrap().composing = true;
+                        // The overlay still shows the pre-composition document while the
+                        // textarea holds the in-flight composition: paint the raw text
+                        // instead, or the IME preview would be invisible (transparent
+                        // textarea over a stale overlay).
+                        if let Some(root) = root_ref.get_untracked() {
+                            let _ = root.class_list().add_1("ce-composing");
+                        }
+                    }
                 }
                 on:compositionend={
                     let state = state.clone();
+                    let commit = commit.clone();
+                    let pending_value = pending_value;
+                    let root_ref = root_ref;
                     move |_ev| {
                         state.lock().unwrap().composing = false;
+                        if let Some(root) = root_ref.get_untracked() {
+                            let _ = root.class_list().remove_1("ce-composing");
+                        }
+                        // An external value that arrived mid-composition wins over the
+                        // composition the textarea would otherwise re-apply on top.
+                        if let Some(external) = pending_value.write().take() {
+                            if let Some(textarea) = textarea_ref.get_untracked() {
+                                if textarea.value() != external {
+                                    let _ = textarea.set_value(&external);
+                                }
+                            }
+                        }
                         commit.run(());
                     }
                 }
@@ -425,12 +501,12 @@ pub fn CodeEditor(
                     <button type="button" class="ce-search-btn"
                         aria-label=move || t_string!(i18n, code_editor_search_prev).to_owned()
                         title=move || t_string!(i18n, code_editor_search_prev).to_owned()
-                        on:click=move |_| navigate.run(-1)
+                        on:click=move |_| navigate_from_search.run(-1)
                     >"‹"</button>
                     <button type="button" class="ce-search-btn"
                         aria-label=move || t_string!(i18n, code_editor_search_next).to_owned()
                         title=move || t_string!(i18n, code_editor_search_next).to_owned()
-                        on:click=move |_| navigate.run(1)
+                        on:click=move |_| navigate_from_search.run(1)
                     >"›"</button>
                     <button type="button" class="ce-search-btn"
                         aria-label=move || t_string!(i18n, code_editor_search_close).to_owned()

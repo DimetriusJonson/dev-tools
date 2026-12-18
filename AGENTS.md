@@ -18,7 +18,7 @@ No SSR: `server/src/app_router/index_router.rs` returns a static loading shell a
 - `cargo install cargo-leptos --version 0.3.11` (version pinned by CI)
 - `cargo install just`
 - Desktop: `cargo install tauri-cli`, plus the Linux webkit deps listed in `.github/workflows/release.yml`; `just` recipes read `~/.tauri/dev-tools.key`.
-- There is no test suite; verify with `cargo check`.
+- Tests: `cargo test -p model` and `cargo test -p app --lib` (the code editor's pure logic — folding, search, highlights, syntax — has unit tests there; the DOM side has none).
 
 ## Commands
 
@@ -27,7 +27,7 @@ No SSR: `server/src/app_router/index_router.rs` returns a static loading shell a
 - Desktop release bundle: `just build`.
 - Frontend-only release: `cargo leptos build --frontend-only --release`.
 - Focused checks: `cargo check -p server`, `cargo check -p app --target wasm32-unknown-unknown`, `cargo check -p model`.
-- `cargo test -p model` covers the template scanner in `model/src/global_vars.rs`, the updater DTOs, and `model/tests/route_parity.rs` (app routes vs `leptos_paths`); the app has no test suite.
+- `cargo test -p model` covers the template scanner in `model/src/global_vars.rs`, the updater DTOs, and `model/tests/route_parity.rs` (app routes vs `leptos_paths`). The app itself has no browser/DOM test suite, but `cargo test -p app --lib` runs the code editor's pure-logic unit tests (folds, search, highlights, syntax).
 
 ## Server / environment
 
@@ -53,5 +53,5 @@ No SSR: `server/src/app_router/index_router.rs` returns a static loading shell a
 - Every `release.yml` step that uses bash syntax needs `shell: bash`; Windows runners default to pwsh, so `$VAR=$(...)` fails there.
 - Localized update notes come from `release-notes.json` (root): `{"<version>": {"en": "...", "ru": "..."}}`. Without an entry the banner shows the English release body to every locale.
 - macOS needs `--bundles app,dmg`: `targets: "all"` alone keeps only the dmg and deletes the `.app`, so no `*.app.tar.gz` updater artifact exists.
-- `.github/workflows/ci.yml` runs the checks, `cargo test -p model`, `actionlint`, and a scheduled verify of the live updater endpoint.
+- `.github/workflows/ci.yml` runs the checks, `cargo test -p model`, `cargo test -p app --lib`, `actionlint`, and a scheduled verify of the live updater endpoint.
 - CI signs the updater artifacts with the repo secret `TAURI_SIGNING_PRIVATE_KEY`, the same unencrypted key `just build` reads from `~/.tauri/dev-tools.key`; there is no password secret.
