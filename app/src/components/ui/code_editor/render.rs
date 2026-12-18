@@ -27,7 +27,8 @@ pub struct LineRender {
 /// entry per line of `model`; `lexer` is re-used across lines so multi-line XML comments
 /// survive. `plan` is the fold view ([`super::fold::view_plan`]): hidden lines are lexed
 /// for state but not painted, and a [`ViewLine::Marker`] paints the fold's single row —
-/// its start line, a grey `...` and the closing tag. `None` paints the document as-is.
+/// its start line, a grey `...`, the closing tag and the end line's tail. `None` paints
+/// the document as-is.
 pub fn render_lines_html(
     model: &TextModel,
     lang: &str,
@@ -113,19 +114,31 @@ pub fn render_window_html(
 }
 
 /// The ellipsis and the fold's closing token appended to its single marker row:
-/// the JSON closing bracket, or the XML closing tag in the tag colour.
+/// the JSON closing bracket, or the XML closing tag in the tag colour — followed by
+/// the end line's remainder after that closing token ([`fold::fold_tail`]): on the
+/// shared-line shape (`</a> <b>`) the next fold's opener, lexed like code.
 fn marker_suffix(model: &TextModel, lang: &str, start: usize, end: usize) -> String {
     let mut suffix = String::from("<span class=\"ce-fold-marker\">...</span>");
+    let start_line = model.line_text(start);
+    let end_line = model.line_text(end);
     if lang == "json" {
-        if let Some(close) = fold::json_close(model.line_text(end)) {
+        if let Some(close) = fold::json_close(end_line) {
             suffix.push_str(&escape_to_string(&close.to_string()));
         }
-    } else if let Some(close) = fold::close_tag(model.line_text(start)) {
+    } else if let Some(close) = fold::close_tag(start_line) {
         suffix.push_str("<span class=\"");
         suffix.push_str(super::syntax::CLS_TAG);
         suffix.push_str("\">");
         suffix.push_str(&escape_to_string(&close));
         suffix.push_str("</span>");
+    }
+    // The tail sits after the fold's closer, so it is top-level markup: a fresh lexer
+    // paints the same tokens the in-context scan would. The windowed and unwindowed
+    // paths share this suffix, and the textarea's marker stays the single marker char.
+    if let Some(tail) = fold::fold_tail(lang, start_line, end_line) {
+        let mut lexer = Lexer::new();
+        let tokens = lexer.lex_line(lang, tail);
+        suffix.push_str(&render_line_content(tail, &tokens, &[]));
     }
     suffix
 }
@@ -153,7 +166,7 @@ fn paint_line(
 }
 
 /// [`paint_line`] with `suffix` HTML appended inside the line's code span — the fold
-/// marker's ellipsis and closing tag ride the start line's row.
+/// marker's ellipsis, closing tag and the end line's tail ride the start line's row.
 fn paint_line_with(
     out: &mut String,
     model: &TextModel,
@@ -547,6 +560,42 @@ mod tests {
         assert!(html.contains("<span class=\"tok-tag\">&lt;/root&gt;</span>"));
         // A zero-height spacer is not painted at all.
         assert!(!html.contains("ce-spacer"));
+    }
+
+    #[test]
+    fn the_marker_row_carries_the_shared_end_lines_remainder() {
+        // The shared-line shape: the end line closes this fold and opens the next one
+        // on the same line. The marker row must carry that remainder — the next fold's
+        // opener — after the closing tag, not drop it.
+        let text = "<Row>\n  hidden\n</Row>   <Row>\n  shown\n</Row>";
+        let model = TextModel::new(text);
+        let decor: Vec<LineDecor> = vec![LineDecor::default(); model.line_count()];
+        let line_renders = build_line_renders(&model, &decor);
+        let mut folds = fold::compute(text, "xml");
+        folds[0].collapsed = true;
+        let plan = fold::view_plan(&folds, model.line_count()).unwrap();
+        let mut lexer = Lexer::new();
+        let html = render_lines_html(&model, "xml", &mut lexer, &line_renders, Some(&plan));
+        // One marker row: start line, ellipsis, closing tag, then the tail — the end
+        // line's `<Row>` opener, lexed like the start line's.
+        assert_eq!(html.matches("class=\"ce-fold-marker\"").count(), 1);
+        assert!(html.contains(
+            "<span class=\"ce-fold-marker\">...</span><span class=\"tok-tag\">&lt;/Row&gt;</span>   &lt;<span class=\"tok-tag\">Row</span>&gt;"
+        ));
+        // The first fold's hidden line stays out; the lines after the fold paint.
+        assert!(!html.contains("hidden"));
+        assert!(html.contains("shown"));
+    }
+
+    #[test]
+    fn the_windowed_marker_row_carries_the_tail_too() {
+        let model = TextModel::new("<a>\n  x\n</a>   <b>\n  y\n</b>");
+        let rows = vec![(fold::ViewLine::Marker(0, 2), plain())];
+        let mut lexer = Lexer::new();
+        let html = render_window_html(&model, "xml", &mut lexer, &rows, 0.0, 0.0, &[]);
+        assert!(html.contains(
+            "<span class=\"ce-fold-marker\">...</span><span class=\"tok-tag\">&lt;/a&gt;</span>   &lt;<span class=\"tok-tag\">b</span>&gt;"
+        ));
     }
 
     #[test]

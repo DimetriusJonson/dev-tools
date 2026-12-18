@@ -609,6 +609,80 @@ pub fn json_close(end_line: &str) -> Option<char> {
     }
 }
 
+/// The tail of the fold's end line: the text after the closer that ends the fold — the
+/// `</name>` matching the fold's opener (or the comment's `-->`) in XML/HTML, the closing
+/// bracket in JSON. On a shared line (`</a> <b>` — the end line closes this fold and opens
+/// the next one on the same line) the tail is the next fold's opener; the marker row paints
+/// it after the closing token. `None` when the end line carries no such closer or the
+/// closer ends the line — nothing to paint.
+pub fn fold_tail<'a>(lang: &str, start_line: &str, end_line: &'a str) -> Option<&'a str> {
+    if lang == "json" { json_tail(end_line) } else { xml_tail(start_line, end_line) }
+}
+
+/// The XML/HTML tail: the text after the first closing tag whose name matches the fold's
+/// opener ([`close_tag`] of the start line), or after the comment's `-->`. A `</name>`
+/// inside an attribute value, a comment or a CDATA section is not a closer; a tag whose
+/// `>` lands on a later line owns the rest of the line, so no closer follows it here.
+fn xml_tail<'a>(start_line: &str, end_line: &'a str) -> Option<&'a str> {
+    let close = close_tag(start_line)?;
+    if close == "-->" {
+        return tail(end_line, end_line.find("-->")? + "-->".len());
+    }
+    let name = close.strip_prefix("</")?.strip_suffix('>')?;
+    let mut i = 0usize;
+    while i < end_line.len() {
+        let rest = &end_line[i..];
+        if !rest.starts_with('<') {
+            i += rest.find('<')?; // no `<` left: the closer is not on this line
+            continue;
+        }
+        if rest.starts_with("<!--") {
+            i += 4 + rest[4..].find("-->")? + 3;
+            continue;
+        }
+        if rest.starts_with("<![CDATA[") {
+            i += 9 + rest[9..].find("]]>")? + 3;
+            continue;
+        }
+        match scan_tag(end_line, i) {
+            Some((Some(end), closer, true, _)) if closer == name => return tail(end_line, end),
+            Some((Some(end), ..)) => i = end,
+            // The tag runs past the line end: the rest of the line belongs to it.
+            Some((None, ..)) => return None,
+            // A `<` that opens no tag is text.
+            None => i += 1,
+        }
+    }
+    None
+}
+
+/// The JSON tail: the text after the closing bracket of the end line — the same bracket
+/// [`json_close`] finds, with the same trailing comma skipped over.
+fn json_tail<'a>(end_line: &'a str) -> Option<&'a str> {
+    let bytes = end_line.as_bytes();
+    let mut i = bytes.len();
+    while i > 0 && bytes[i - 1].is_ascii_whitespace() {
+        i -= 1;
+    }
+    if i > 0 && bytes[i - 1] == b',' {
+        i -= 1;
+        while i > 0 && bytes[i - 1].is_ascii_whitespace() {
+            i -= 1;
+        }
+    }
+    if i == 0 || !matches!(bytes[i - 1], b'}' | b']') {
+        return None;
+    }
+    tail(end_line, i)
+}
+
+/// The text of `line` after byte `offset`, without its trailing whitespace; `None` when
+/// nothing is left — the marker row paints nothing after the closing token then.
+fn tail<'a>(line: &'a str, offset: usize) -> Option<&'a str> {
+    let rest = line.get(offset..)?.trim_end();
+    (!rest.is_empty()).then_some(rest)
+}
+
 /// The UTF-16 code unit width of `text`.
 fn text_width(text: &str) -> usize {
     text.chars().map(|c| if u32::from(c) > 0xFFFF { 2 } else { 1 }).sum()
@@ -1525,5 +1599,35 @@ mod tests {
         assert_eq!(json_close("      ]"), Some(']'));
         // No closing bracket: the marker shows just the ellipsis.
         assert_eq!(json_close("oops"), None);
+    }
+
+    #[test]
+    fn fold_tail_returns_the_end_lines_remainder_after_the_closer() {
+        // The shared-line shape: the end line closes this fold and opens the next one.
+        assert_eq!(fold_tail("xml", "<Row>", "</Row>   <Row>"), Some("   <Row>"));
+        // Nothing after the closer: nothing to paint.
+        assert_eq!(fold_tail("xml", "<a>", "</a>"), None);
+        assert_eq!(fold_tail("xml", "<a>", "  </a>  "), None);
+        // A `</name>` inside an attribute value is not the fold's closer.
+        assert_eq!(fold_tail("xml", "<Row>", "<a x=\"</Row>\">"), None);
+        // A comment fold's mirror is `-->`.
+        assert_eq!(fold_tail("xml", "  <!-- one", "  --> after"), Some(" after"));
+        // JSON: the comma after the closing bracket is part of the tail.
+        assert_eq!(fold_tail("json", "{", "  },  "), Some(","));
+        assert_eq!(fold_tail("json", "{", "}"), None);
+        // No closer on the end line at all.
+        assert_eq!(fold_tail("xml", "<a>", "oops"), None);
+    }
+
+    #[test]
+    fn a_shared_end_line_gives_the_tail_fold_no_button_while_collapsed() {
+        // The shared-line shape: the end line closes this fold and opens the next one.
+        let mut folds = compute("<a>\n  x\n</a>   <b>\n  y\n</b>", "xml");
+        assert_eq!(folds_of(&folds), vec![(0, 2), (2, 4)]);
+        // Collapsing the first fold hides the shared line: the tail fold starts inside
+        // the hidden region, so it gets no button of its own — its opener is painted on
+        // the marker row instead, and the button returns when the fold expands.
+        folds[0].collapsed = true;
+        assert_eq!(fold_rows(&folds, 5), vec![(0, 0)]);
     }
 }
