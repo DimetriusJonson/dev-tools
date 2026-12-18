@@ -26,6 +26,12 @@ const PLAIN_LINE_THRESHOLD: usize = 20_000;
 /// reaches it sooner than a "1 MB" reading suggests. That is deliberate — the guard is an
 /// editing-cost limit over what the browser has to lay out, and bytes are what it lays out.
 const PLAIN_BYTE_THRESHOLD: usize = 1_000_000;
+/// A read-only editor repaints on explicit actions only, so document size never costs it
+/// per keystroke; beyond this hard limit the full-size overlay itself hangs WebKit, and
+/// the editor degrades to a plain textarea. Trade-off: past the limit a read-only file
+/// loses gutter, tokens and diff marks.
+const READ_ONLY_PLAIN_LINE_THRESHOLD: usize = 100_000;
+const READ_ONLY_PLAIN_BYTE_THRESHOLD: usize = 5_000_000;
 
 /// Everything the editor paints: the text model plus the decoration on top of it.
 pub struct EditorState {
@@ -40,8 +46,7 @@ pub struct EditorState {
     pub active: usize,
     /// True between `compositionstart` and `compositionend`.
     pub composing: bool,
-    /// A read-only editor repaints on explicit actions only, so document size never
-    /// degrades it to the plain textarea.
+    /// True when the value is read-only; the size guard uses different limits for it.
     pub read_only: bool,
     /// The foldable regions of the document, sorted by start and all unfolded; recomputed
     /// with the text and the language.
@@ -72,12 +77,16 @@ impl EditorState {
     }
 
     /// True when the editor degrades to a plain textarea: no tokens, gutter or marks.
-    /// Only an editable editor over the size thresholds degrades; a read-only editor
-    /// repaints on explicit actions only, so size never degrades it.
+    /// An editable editor degrades by input cost; a read-only editor only past the hard
+    /// limit where the overlay itself hangs WebKit.
     pub fn is_plain(&self) -> bool {
-        !self.read_only
-            && (self.model.line_count() > PLAIN_LINE_THRESHOLD
-                || self.model.text().len() > PLAIN_BYTE_THRESHOLD)
+        if self.read_only {
+            self.model.line_count() > READ_ONLY_PLAIN_LINE_THRESHOLD
+                || self.model.text().len() > READ_ONLY_PLAIN_BYTE_THRESHOLD
+        } else {
+            self.model.line_count() > PLAIN_LINE_THRESHOLD
+                || self.model.text().len() > PLAIN_BYTE_THRESHOLD
+        }
     }
 }
 
@@ -391,16 +400,35 @@ mod tests {
     }
 
     #[test]
-    fn oversized_editable_degrades_but_read_only_never_does() {
-        // More than `PLAIN_LINE_THRESHOLD` lines trips the size guard.
+    fn oversized_editable_degrades_but_read_only_keeps_its_overlay_below_the_hard_limit() {
+        // More than `PLAIN_LINE_THRESHOLD` lines trips the editable size guard.
         let big = "x\n".repeat(PLAIN_LINE_THRESHOLD + 1);
         assert!(EditorState::new(&big, "text", false).is_plain());
         // The byte limit counts UTF-8 bytes: a single line of multibyte text over the
         // limit is already plain, long before any character count would suggest it.
         let multibyte = "я".repeat(PLAIN_BYTE_THRESHOLD / 2 + 1);
         assert!(EditorState::new(&multibyte, "text", false).is_plain());
-        // The read-only editor repaints on explicit actions only, so it keeps its overlay.
+        // The read-only editor repaints on explicit actions only, so it keeps its overlay
+        // well past the editable limits.
         assert!(!EditorState::new(&big, "text", true).is_plain());
+    }
+
+    #[test]
+    fn oversized_read_only_degrades_past_the_hard_limit() {
+        // Past `READ_ONLY_PLAIN_LINE_THRESHOLD` the full-size overlay itself hangs WebKit,
+        // so the read-only editor degrades too.
+        let huge = "x\n".repeat(READ_ONLY_PLAIN_LINE_THRESHOLD + 1);
+        assert!(EditorState::new(&huge, "text", true).is_plain());
+        let multibyte = "я".repeat(READ_ONLY_PLAIN_BYTE_THRESHOLD / 2 + 1);
+        assert!(EditorState::new(&multibyte, "text", true).is_plain());
+        // Just below the line limit the overlay is kept. A trailing `\n` counts as one
+        // more (empty) line, so one repetition under the limit lands exactly on it.
+        let ok = "x\n".repeat(READ_ONLY_PLAIN_LINE_THRESHOLD - 1);
+        assert_eq!(
+            EditorState::new(&ok, "text", true).model.line_count(),
+            READ_ONLY_PLAIN_LINE_THRESHOLD
+        );
+        assert!(!EditorState::new(&ok, "text", true).is_plain());
     }
 
     #[test]
@@ -415,10 +443,31 @@ mod tests {
             NodeRef::<Div>::new(),
         );
 
-        // An edit that pushes the document over the size guard degrades it to the plain
-        // textarea, which paints no fold buttons: the carried-over collapse would hide
-        // lines the user can neither see nor unfold, so it is dropped.
+        // An edit that pushes the document over the editable size guard degrades it to the
+        // plain textarea, which paints no fold buttons: the carried-over collapse would
+        // hide lines the user can neither see nor unfold, so it is dropped.
         let grown = format!("{}\n<a>\n  x\n</a>", "x\n".repeat(PLAIN_LINE_THRESHOLD));
+        controller.set_text(&grown);
+        let state = state.lock().unwrap();
+        assert!(state.is_plain());
+        assert!(state.folds.iter().all(|f| !f.collapsed));
+    }
+
+    #[test]
+    fn a_read_only_fold_cannot_stay_collapsed_past_the_hard_limit() {
+        let state = Arc::new(Mutex::new(EditorState::new("<a>\n  x\n</a>", "xml", true)));
+        state.lock().unwrap().folds[0].collapsed = true;
+        let controller = EditorController::new(
+            state.clone(),
+            NodeRef::<Div>::new(),
+            NodeRef::<Textarea>::new(),
+            NodeRef::<Div>::new(),
+            NodeRef::<Div>::new(),
+        );
+
+        // Same story past the read-only hard limit: the degraded plain view has no fold
+        // buttons, so a carried-over collapse would hide lines the user cannot unfold.
+        let grown = format!("{}\n<a>\n  x\n</a>", "x\n".repeat(READ_ONLY_PLAIN_LINE_THRESHOLD));
         controller.set_text(&grown);
         let state = state.lock().unwrap();
         assert!(state.is_plain());
