@@ -44,7 +44,8 @@ web-sys = { version = "0.3", features = ["Window", "Navigator", "Clipboard", "Ht
   "AbortController",
   "AbortSignal",
   "Element",
-  "ResizeObserver"
+  "ResizeObserver",
+  "FocusOptions"
   ]}
 quick-xml = { version = "0.42", features = ["async-tokio"]}
 futures-util = "0.3"

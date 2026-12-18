@@ -650,13 +650,19 @@ impl EditorController {
     /// new view; an edited view is mapped back to the document by the commit funnel.
     /// Returns whether the view changed.
     pub fn toggle_fold(&self, start: usize) -> bool {
-        let changed = {
+        let (changed, before) = {
             let mut state = self.state.lock().unwrap();
-            let changed = !state.is_plain() && fold::toggle(&mut state.folds, start);
+            if state.is_plain() {
+                return false;
+            }
+            // The textarea holds the view of the folds as they stood before the toggle, so
+            // the caret below is mapped out of that view and into the new one.
+            let before = state.folds.clone();
+            let changed = fold::toggle(&mut state.folds, start);
             if changed {
                 state.plan_cache = None;
             }
-            changed
+            (changed, before)
         };
         if !changed {
             return false;
@@ -669,20 +675,31 @@ impl EditorController {
             let view = fold::project(&state.model, &state.folds)
                 .unwrap_or_else(|| state.model.text().to_owned());
             // Setting the value programmatically drops the selection to the end; remember
-            // where the user was and put it (clamped to the new view) back, so a fold
-            // toggle does not throw the caret across the document.
+            // where the user was and put it back on the same document position, so a fold
+            // toggle neither throws the caret across the document nor slides it forward by
+            // the text the new fold hid.
             let sel = (
                 textarea.selection_start().ok().flatten().map(|v| v as usize),
                 textarea.selection_end().ok().flatten().map(|v| v as usize),
             );
+            let scroll_top = textarea.scroll_top();
             let _ = textarea.set_value(&view);
             // The view's markers are BMP characters, so its UTF-16 length is the clamp
             // bound for the selection offsets web-sys reports.
             let limit = view.encode_utf16().count();
             if let (Some(from), Some(to)) = (sel.0, sel.1) {
+                let (from, to) =
+                    fold::remap_selection(&state.model, &before, &state.folds, from, to);
                 let _ = textarea.set_selection_start(Some(from.min(limit) as u32));
                 let _ = textarea.set_selection_end(Some(to.min(limit) as u32));
             }
+            // Swapping the value reflows the textarea's scroll range, and the caret the
+            // toggle just placed may sit far from the viewport the user scrolled to: the
+            // scroll the user was looking at is put back (clamped to the new range) rather
+            // than left to wherever the caret lands.
+            let max_top =
+                textarea.scroll_height().max(textarea.client_height()) - textarea.client_height();
+            textarea.set_scroll_top(scroll_top.clamp(0, max_top));
         }
         self.render();
         // Swapping the value reflows the textarea's scroll range and re-rendering the fold

@@ -414,6 +414,118 @@ pub fn map_doc_range(
     None
 }
 
+/// The document UTF-16 span of a collapsed fold: its lines with the breaks between them,
+/// plus the break after the fold when another document line follows.
+fn fold_span(model: &TextModel, start: usize, end: usize) -> usize {
+    let mut span = 0usize;
+    for line in start..=end {
+        span += text_width(model.line_text(line));
+        if line + 1 < model.line_count() {
+            span += 1;
+        }
+    }
+    span
+}
+
+/// The document UTF-16 offset a view offset points at. The marker row has no document
+/// characters of its own, so an offset on it maps onto the fold's bounds: the marker's
+/// character onto the fold's first line, the offset right after it onto the break the
+/// fold's last line ends with (or onto the document's end for a fold closing it). With
+/// nothing collapsed the view *is* the document and the offset maps to itself.
+pub fn view_to_doc(model: &TextModel, folds: &[Fold], view_offset: usize) -> usize {
+    let Some(plan) = view_plan(folds, model.line_count()) else {
+        return view_offset;
+    };
+    let last = model.text().encode_utf16().count();
+    let mut doc = 0usize; // the document UTF-16 offset of the current line's first char
+    let mut view = 0usize; // the view UTF-16 offset of the current painted row's first char
+    for entry in &plan {
+        match entry {
+            ViewLine::Doc(i) => {
+                let width = text_width(model.line_text(*i));
+                if view_offset <= view + width {
+                    return doc + (view_offset - view);
+                }
+                doc += width + 1;
+                view += width + 1;
+            }
+            ViewLine::Marker(start, end) => {
+                if view_offset <= view {
+                    return doc;
+                }
+                let span = fold_span(model, *start, *end);
+                if view_offset == view + 1 {
+                    return if *end + 1 < model.line_count() {
+                        (doc + span - 1).min(last)
+                    } else {
+                        (doc + span).min(last)
+                    };
+                }
+                doc += span;
+                view += 2;
+            }
+            // The fold's hidden lines carry no view row: the marker's span covers them.
+            ViewLine::Hidden(_) => {}
+        }
+    }
+    doc.min(last) // past the last painted row: the document's end
+}
+
+/// The view UTF-16 offset of a document offset. An offset inside a collapsed fold — its
+/// marker line or its hidden lines — has no view character, so it clamps onto the marker;
+/// the offset right past the fold is the next row's start (or, for a fold closing the
+/// document, the view's own end). With nothing collapsed the offsets stand as-is.
+pub fn doc_to_view(model: &TextModel, folds: &[Fold], doc_offset: usize) -> usize {
+    let Some(plan) = view_plan(folds, model.line_count()) else {
+        return doc_offset;
+    };
+    let mut doc = 0usize;
+    let mut view = 0usize;
+    for entry in &plan {
+        match entry {
+            ViewLine::Doc(i) => {
+                let width = text_width(model.line_text(*i));
+                if doc_offset <= doc + width {
+                    return view + (doc_offset - doc);
+                }
+                doc += width + 1;
+                view += width + 1;
+            }
+            ViewLine::Marker(start, end) => {
+                let span = fold_span(model, *start, *end);
+                if doc_offset < doc + span {
+                    return view;
+                }
+                if doc_offset == doc + span {
+                    // The document line following the fold starts a row of its own; a fold
+                    // closing the document ends at the view's own end.
+                    return if *end + 1 < model.line_count() { view + 2 } else { view + 1 };
+                }
+                doc += span;
+                view += 2;
+            }
+            ViewLine::Hidden(_) => {}
+        }
+    }
+    view.saturating_sub(1) // past the last painted row: the view's end
+}
+
+/// The selection of `before`'s view carried onto `after`'s view (a fold toggle replaces
+/// the textarea's value, and the offsets web-sys reports belong to the old one). Both
+/// ends follow the document position they point at, so a fold above the caret does not
+/// slide it forward by the text it hides; a caret inside a fold lands on its marker.
+pub fn remap_selection(
+    model: &TextModel,
+    before: &[Fold],
+    after: &[Fold],
+    from: usize,
+    to: usize,
+) -> (usize, usize) {
+    let doc_from = view_to_doc(model, before, from);
+    let doc_to = view_to_doc(model, before, to);
+    (doc_to_view(model, after, doc_from), doc_to_view(model, after, doc_to))
+}
+
 /// The `start..end` UTF-16 code unit range of `text` removed; offsets clamp to the text's
 /// ends and may be given in either order. A cut cancels the browser's default removal, so
 /// the collapsed view is edited here instead.
@@ -1134,6 +1246,69 @@ mod tests {
         assert_eq!(map_doc_range(&model, &folds, 8, 12), None); // `</a>`
         assert_eq!(map_doc_range(&model, &folds, 12, 13), None); // the fold's closing break
         assert_eq!(map_doc_range(&model, &folds, 8, 17), None); // spanning the fold
+    }
+
+    #[test]
+    fn a_toggle_carries_the_caret_onto_the_same_document_text() {
+        let text = "head\n<a>\nmid\n</a>\ntail";
+        let model = TextModel::new(text);
+        let folds = compute(text, "xml");
+        assert_eq!(folds_of(&folds), vec![(1, 3)]);
+
+        // Nothing collapsed: both views are the document, so the offsets stand.
+        assert_eq!(remap_selection(&model, &folds, &folds, 2, 4), (2, 4));
+
+        let open = folds.clone();
+        let mut collapsed = folds;
+        collapsed[0].collapsed = true;
+        assert_eq!(project(&model, &collapsed).unwrap(), "head\n\u{E000}\ntail");
+
+        // A caret above the fold stays put; one below it slides back by the text the fold
+        // hid, so it keeps pointing at the same characters (`tail` starts at view offset 7).
+        assert_eq!(remap_selection(&model, &open, &collapsed, 0, 4), (0, 4));
+        assert_eq!(remap_selection(&model, &open, &collapsed, 18, 22), (7, 11));
+        // A caret inside the fold lands on its marker, one at the document's end on the
+        // view's end — never forward past the text that left the view.
+        assert_eq!(remap_selection(&model, &open, &collapsed, 9, 9), (5, 5));
+        assert_eq!(remap_selection(&model, &open, &collapsed, 22, 22), (11, 11));
+
+        // Unfolding returns the offsets to the document's own numbers.
+        assert_eq!(remap_selection(&model, &collapsed, &open, 7, 11), (18, 22));
+        assert_eq!(remap_selection(&model, &collapsed, &open, 5, 5), (5, 5));
+    }
+
+    #[test]
+    fn a_caret_between_or_past_collapsed_folds_follows_the_document() {
+        let text = "<a>\n1\n</a>\nmid\n<b>\n2\n</b>";
+        let model = TextModel::new(text);
+        let mut folds = compute(text, "xml");
+        assert_eq!(folds_of(&folds), vec![(0, 2), (4, 6)]);
+        for fold in &mut folds {
+            fold.collapsed = true;
+        }
+        let open = compute(text, "xml");
+        // View: `<marker>\nmid\n<marker>`, so `mid` starts at offset 2 and the second
+        // marker at 6.
+        assert_eq!(project(&model, &folds).unwrap(), "\u{E000}\nmid\n\u{E000}");
+
+        assert_eq!(remap_selection(&model, &open, &folds, 11, 14), (2, 5)); // `mid`
+        assert_eq!(remap_selection(&model, &open, &folds, 15, 18), (6, 6)); // the fold's start
+        // The fold closing the document: its document end and the view's end agree.
+        assert_eq!(remap_selection(&model, &open, &folds, 20, 25), (6, 7));
+        assert_eq!(doc_to_view(&model, &folds, 25), 7);
+        assert_eq!(view_to_doc(&model, &folds, 7), 25);
+    }
+
+    #[test]
+    fn the_caret_offsets_count_utf16_units() {
+        let text = "a😀\n<b>\nx\n</b>\nend";
+        let model = TextModel::new(text);
+        let open = compute(text, "xml");
+        let mut folds = open.clone();
+        folds[0].collapsed = true;
+        // `a😀` is three code units wide, so the fold starts at document offset 4.
+        assert_eq!(view_to_doc(&model, &folds, 2), 2);
+        assert_eq!(remap_selection(&model, &open, &folds, 15, 18), (6, 9));
     }
 
     #[test]

@@ -267,7 +267,12 @@ pub fn CodeEditor(
             // re-toggle the fold instead of typing): hand the focus back to the
             // textarea, where the user's next keystroke belongs.
             if let Some(textarea) = textarea_ref.get_untracked() {
-                let _ = textarea.focus();
+                // `prevent_scroll`: the caret keeps its document position, which may be far
+                // from the viewport the user scrolled to before clicking the button — a
+                // plain focus would drag the view down to the caret.
+                let options = web_sys::FocusOptions::new();
+                options.set_prevent_scroll(true);
+                let _ = textarea.focus_with_options(&options);
             }
         }
     };
