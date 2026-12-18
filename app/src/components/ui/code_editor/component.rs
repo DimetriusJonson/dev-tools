@@ -7,7 +7,9 @@
 use leptos::html::{Div, Input, Textarea};
 use leptos::prelude::*;
 use std::sync::{Arc, Mutex};
+use web_sys::wasm_bindgen::prelude::Closure;
 use web_sys::wasm_bindgen::JsCast;
+use web_sys::wasm_bindgen::JsValue;
 use web_sys::{ClipboardEvent, Element, KeyboardEvent, MouseEvent};
 
 use crate::i18n::*;
@@ -15,6 +17,14 @@ use crate::i18n::*;
 use super::controller::{EditorController, EditorState};
 use super::fold;
 use super::highlights::EditorHighlight;
+
+/// Carries non-`Send` wasm handles (closures, observers) into `on_cleanup`.
+/// On `wasm32-unknown-unknown` everything runs on a single thread and the
+/// cleanup runs on the thread that created the owner, so the auto traits hold.
+#[repr(transparent)]
+struct SingleThread<T>(T);
+unsafe impl<T> Send for SingleThread<T> {}
+unsafe impl<T> Sync for SingleThread<T> {}
 
 #[component]
 pub fn CodeEditor(
@@ -422,6 +432,81 @@ pub fn CodeEditor(
             let highlights = highlights.get();
             state.lock().unwrap().highlights = highlights;
             controller.render();
+        });
+    }
+
+    // `hidden` is shared: the class binding toggles the root, and the effect below
+    // re-applies the overlay geometry when it flips back to visible.
+    let hidden: Option<Arc<dyn Fn() -> bool + Send + Sync>> = hidden.map(Arc::from);
+
+    // Coming back from hidden: a hidden root has no box, so the geometry recorded
+    // while hidden is stale — re-apply it once the root is visible again.
+    if let Some(hidden) = hidden.clone() {
+        let controller = controller.clone();
+        Effect::new(move || {
+            if !hidden() {
+                controller.relayout();
+            }
+        });
+    }
+
+    // Geometry follows the container: a `ResizeObserver` on the root re-applies the
+    // overlay geometry when the editor's box changes (a panel drag, a tab switch, a
+    // window resize — including the first notification `observe` sends). Without
+    // `ResizeObserver` (an old WebKit) the window's `resize` event stands in. Both
+    // are released through `on_cleanup`, so nothing outlives the editor.
+    {
+        let controller = controller.clone();
+        let installed = Arc::new(Mutex::new(false));
+        Effect::new(move || {
+            if *installed.lock().unwrap() {
+                return;
+            }
+            let Some(root) = root_ref.get() else { return };
+            let Some(window) = web_sys::window() else { return };
+            let has_resize_observer =
+                js_sys::Reflect::has(&window.clone().into(), &"ResizeObserver".into())
+                    .unwrap_or(false);
+            *installed.lock().unwrap() = true;
+            if has_resize_observer {
+                let cb: Closure<dyn Fn(JsValue, web_sys::ResizeObserver)> = {
+                    let controller = controller.clone();
+                    Closure::new(move |_, _| controller.relayout())
+                };
+                let Ok(observer) = web_sys::ResizeObserver::new(cb.as_ref().unchecked_ref())
+                else {
+                    return;
+                };
+                let Some(root_el) = root.dyn_ref::<Element>() else { return };
+                observer.observe(root_el);
+                let held = SingleThread((observer, cb));
+                on_cleanup(move || {
+                    // Bind the whole wrapper first: a precise capture would take the
+                    // closure out of it, and the cleanup must stay `Send + Sync`.
+                    let held = held;
+                    // Disconnect before the drop: an observer that is still observing
+                    // keeps its JS-side callback table entry alive until the GC.
+                    held.0 .0.disconnect();
+                });
+            } else {
+                let on_resize = controller.clone();
+                let cb: Closure<dyn Fn()> = Closure::new(move || on_resize.relayout());
+                if window
+                    .add_event_listener_with_callback("resize", cb.as_ref().unchecked_ref())
+                    .is_err()
+                {
+                    return;
+                }
+                let held = SingleThread((window, cb));
+                on_cleanup(move || {
+                    let held = held;
+                    let (window, cb) = held.0;
+                    let _ = window.remove_event_listener_with_callback(
+                        "resize",
+                        cb.as_ref().unchecked_ref(),
+                    );
+                });
+            }
         });
     }
 

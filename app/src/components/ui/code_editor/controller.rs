@@ -62,6 +62,10 @@ pub struct EditorState {
     /// 100 000-line document costs ~300 KB — and lets a windowed paint restore the
     /// lexing state at its first line instead of scanning the whole document.
     line_states: Vec<LexerState>,
+    /// `(root width, root height, textarea content width)` at the last paint or
+    /// relayout — the baseline [`relayout`](EditorController::relayout) compares
+    /// against, so a resize event that changed nothing in the editor's box is a no-op.
+    last_relayout: (i32, i32, i32),
 }
 
 impl EditorState {
@@ -79,6 +83,7 @@ impl EditorState {
             fold_labels: (String::new(), String::new()),
             painted: false,
             line_states: Vec::new(),
+            last_relayout: (0, 0, 0),
         }
     }
 
@@ -105,7 +110,7 @@ impl EditorState {
     /// The states are carried line to line, so the build always starts from the last
     /// cached one; a full build scans the document once, which is no more work than the
     /// un-windowed paint used to do.
-    fn ensure_line_states(&mut self, upto: usize) {
+    pub fn ensure_line_states(&mut self, upto: usize) {
         let upto = upto.min(self.model.line_count());
         let mut lexer = Lexer::new();
         if let Some(last) = self.line_states.last() {
@@ -136,7 +141,7 @@ impl EditorState {
             lexer.restore(self.line_states[first - 1]);
         }
         let mut i = first;
-        let mut stop = self.line_states.len();
+        let stop = self.line_states.len();
         while i < stop && i < new_lines.len() {
             lexer.skip_line(&self.lang, new_lines[i]);
             let state = lexer.state();
@@ -266,6 +271,7 @@ impl EditorController {
         if state.is_plain() {
             let _ = root.class_list().add_1("ce-plain");
             state.painted = true;
+            state.last_relayout = self.layout_metrics();
             // Repainting reflows the layers' content, so the scroll position is copied
             // back here too: a repaint while scrolled would otherwise reset the layers.
             self.sync_scroll();
@@ -304,9 +310,51 @@ impl EditorController {
         }
 
         state.painted = true;
+        state.last_relayout = self.layout_metrics();
         // The overlay HTML was just replaced, which resets both layers' scroll; copy the
         // textarea's position back so a repaint while scrolled keeps the painted lines
         // and the fold buttons under the caret.
+        self.sync_scroll();
+    }
+
+    /// `(root width, root height, textarea content width)` — the metrics the overlay
+    /// geometry follows; zeros while the nodes are not mounted.
+    fn layout_metrics(&self) -> (i32, i32, i32) {
+        let (root_w, root_h) = self
+            .root_ref
+            .get_untracked()
+            .map(|root| (root.client_width() as i32, root.client_height() as i32))
+            .unwrap_or((0, 0));
+        let content_w = self
+            .textarea_ref
+            .get_untracked()
+            .map(|textarea| textarea.scroll_width() as i32)
+            .unwrap_or(0);
+        (root_w, root_h, content_w)
+    }
+
+    /// Re-applies the overlay geometry after the container was resized (a panel drag, a
+    /// tab switch, a window resize): the fold layer's sizer follows the textarea's
+    /// content width, and the layers re-align and re-sync with the textarea. A no-op
+    /// when the metrics stand since the last paint — a resize event that changed
+    /// nothing in the editor's box costs nothing here.
+    pub fn relayout(&self) {
+        let metrics = self.layout_metrics();
+        {
+            let mut state = self.state.lock().unwrap();
+            if state.last_relayout == metrics {
+                return;
+            }
+            state.last_relayout = metrics;
+        }
+        if let (Some(layer), Some(textarea)) =
+            (self.fold_layer_ref.get_untracked(), self.textarea_ref.get_untracked())
+        {
+            // `(*layer)` reaches the inherent `web_sys` `style()`, as in `render`.
+            let _ = (*layer)
+                .style()
+                .set_property("--ce-fold-w", &format!("{}px", textarea.scroll_width()));
+        }
         self.sync_scroll();
     }
 
