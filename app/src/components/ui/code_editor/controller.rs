@@ -10,11 +10,12 @@ use leptos::prelude::*;
 use std::sync::{Arc, Mutex};
 
 use super::fold::{self, Fold};
-use super::highlights::{EditorHighlight, LineDecor, add_match_marks, split_highlights};
+use super::highlights::{self, EditorHighlight, LineDecor, add_match_marks, split_highlights};
 use super::model::TextModel;
 use super::render::{self, FoldButton, LineRender};
 use super::search::find_matches;
 use super::syntax::{Lexer, LexerState};
+use super::view_window::{self, RowWindow, VIRTUAL_MIN_ROWS};
 /// Above this an editable editor stops painting tokens, gutter and diff marks and lets
 /// the plain textarea show the text: rebuilding an overlay for a huge document on every
 /// keystroke would cost more than the highlighting is worth. A read-only editor has no
@@ -31,6 +32,10 @@ const PLAIN_BYTE_THRESHOLD: usize = 1_000_000;
 /// loses gutter, tokens and diff marks.
 const READ_ONLY_PLAIN_LINE_THRESHOLD: usize = 100_000;
 const READ_ONLY_PLAIN_BYTE_THRESHOLD: usize = 5_000_000;
+/// Rows painted above and below the viewport on top of the visible ones: a fast scroll
+/// outpaces a repaint by more than the visible rows, and the overscan is what keeps the
+/// window ahead of it.
+const OVERSCAN: usize = 5;
 
 /// Everything the editor paints: the text model plus the decoration on top of it.
 pub struct EditorState {
@@ -66,6 +71,20 @@ pub struct EditorState {
     /// relayout — the baseline [`relayout`](EditorController::relayout) compares
     /// against, so a resize event that changed nothing in the editor's box is a no-op.
     last_relayout: (i32, i32, i32),
+    /// The painted row height in px, measured from the first `.ce-line` after a paint
+    /// (fallback: the computed font size times the 1.5 line height); 0 until the first
+    /// measurement, which keeps the first paint unwindowed.
+    line_h_px: f64,
+    /// The window of view rows the overlay currently paints; `None` while the whole
+    /// document is painted (small documents, the unmeasured first paint, plain mode).
+    window: Option<RowWindow>,
+    /// Whether the overlay is painted windowed: the scroll handler repaints only when
+    /// the window it computes differs from [`window`](EditorState::window).
+    windowed: bool,
+    /// The painted row count (the view's rows with collapsed folds, the document's lines
+    /// otherwise), cached by the last paint: the scroll handler needs it per event and
+    /// must not rebuild the fold plan to get it.
+    total_rows: usize,
 }
 
 impl EditorState {
@@ -84,6 +103,10 @@ impl EditorState {
             painted: false,
             line_states: Vec::new(),
             last_relayout: (0, 0, 0),
+            line_h_px: 0.0,
+            window: None,
+            windowed: false,
+            total_rows: 0,
         }
     }
 
@@ -229,12 +252,46 @@ impl EditorController {
     }
 
     /// Rebuilds the overlay HTML from the current state and assigns it to `.ce-lines`,
-    /// and rebuilds the fold-button layer.
-    ///
-    /// The lexer is fresh per pass: multi-line state (an open XML comment) is rebuilt with
-    /// the document, so a stale cache would only add work. Hidden lines of collapsed folds
-    /// are lexed for state but not painted; a marker line stands in for them.
+    /// and rebuilds the fold-button layer. Full repaint: the fold plan and the whole
+    /// decoration are rebuilt, and the painted rows are the current scroll window (or
+    /// the whole document while it is small or the line height is unmeasured).
     pub fn render(&self) {
+        self.paint(true);
+    }
+
+    /// The scroll handler's repaint: the layers follow the textarea's scroll, and when
+    /// the computed row window moved, the overlay repaints for it. The window comparison
+    /// is what keeps a scroll inside the painted window from touching `innerHTML` at all
+    /// — a repaint resets the layers' scroll, so it must stay rare. Mid-composition the
+    /// overlay is hidden, so only the scroll sync runs.
+    pub fn paint_window(&self) {
+        let windowed = { self.state.lock().unwrap().windowed };
+        if !windowed {
+            self.sync_scroll();
+            return;
+        }
+        let repaint = {
+            let state = self.state.lock().unwrap();
+            if state.composing {
+                false
+            } else {
+                match self.current_window(&state) {
+                    Some(w) => state.window != Some(w),
+                    None => false,
+                }
+            }
+        };
+        if repaint {
+            self.paint(false);
+        } else {
+            self.sync_scroll();
+        }
+    }
+
+    /// The core repaint. `force` (a `render()` call) always repaints; a window repaint
+    /// (`force == false`) is a no-op while the computed window stands, so the scroll
+    /// handler can call it per event cheaply.
+    fn paint(&self, force: bool) {
         let Some(root) = self.root_ref.get_untracked() else { return };
         let Some(lines_el) = self.lines_ref.get_untracked() else { return };
 
@@ -245,32 +302,11 @@ impl EditorController {
         let digits = state.model.line_count().max(1).ilog10() as usize + 1;
         let _ = root.set_attribute("data-digits", &digits.to_string());
 
-        // The fold buttons live in their own layer; plain mode has no fold layer.
-        let fold_layer_html = if state.is_plain() {
-            String::new()
-        } else {
-            let buttons: Vec<FoldButton> = fold::fold_rows(&state.folds, state.model.line_count())
-                .into_iter()
-                .map(|(row, start)| FoldButton {
-                    row,
-                    start,
-                    collapsed: state.folds.iter().any(|f| f.start == start && f.collapsed),
-                })
-                .collect();
-            render::render_fold_layer(
-                &buttons,
-                &state.fold_labels.0,
-                &state.fold_labels.1,
-                state.model.line_count(),
-            )
-        };
-        if let Some(layer) = self.fold_layer_ref.get_untracked() {
-            layer.set_inner_html(&fold_layer_html);
-        }
-
         if state.is_plain() {
             let _ = root.class_list().add_1("ce-plain");
             state.painted = true;
+            state.window = None;
+            state.windowed = false;
             state.last_relayout = self.layout_metrics();
             // Repainting reflows the layers' content, so the scroll position is copied
             // back here too: a repaint while scrolled would otherwise reset the layers.
@@ -279,22 +315,154 @@ impl EditorController {
         }
         let _ = root.class_list().remove_1("ce-plain");
 
-        let mut decor: Vec<LineDecor> = split_highlights(&state.model, &state.highlights);
-        if !state.query.is_empty() {
-            add_match_marks(&state.model, &state.matches, state.active, &mut decor);
+        // The plan and the row count every window computation follows.
+        let plan = fold::view_plan(&state.folds, state.model.line_count());
+        state.total_rows =
+            plan.as_deref().map(fold::view_row_count).unwrap_or(state.model.line_count());
+
+        // The window to paint: the whole document while it is small (the window machinery
+        // would cost more than it saves — and is the one-constant rollback), while the
+        // line height is still unmeasured (the first paint: a full paint is its fallback)
+        // or while the editor has no box (a hidden root measures zero, and a zero-height
+        // viewport would paint an empty window).
+        let window = if state.total_rows > VIRTUAL_MIN_ROWS && state.line_h_px > 0.0 {
+            self.current_window(&state)
+        } else {
+            None
+        };
+        let window = match (&window, force) {
+            // A window repaint whose window stands changes nothing: keep the painted rows.
+            (Some(w), false) if state.window == Some(*w) => return,
+            _ => window,
+        };
+
+        // The fold buttons live in their own layer; plain mode has no fold layer. The
+        // windowed layer carries only the buttons whose row is painted — they position
+        // themselves by the row, so the filtered set stays aligned — while the sizer keeps
+        // the document's full height, so the layer's scroll range does not change.
+        let fold_layer_html = {
+            let buttons: Vec<FoldButton> = fold::fold_rows(&state.folds, state.model.line_count())
+                .into_iter()
+                .map(|(row, start)| FoldButton {
+                    row,
+                    start,
+                    collapsed: state.folds.iter().any(|f| f.start == start && f.collapsed),
+                })
+                .collect();
+            let buttons = window
+                .map(|w| view_window::fold_buttons_in_window(&buttons, w))
+                .unwrap_or(buttons.as_slice());
+            render::render_fold_layer(
+                buttons,
+                &state.fold_labels.0,
+                &state.fold_labels.1,
+                state.total_rows,
+            )
+        };
+        if let Some(layer) = self.fold_layer_ref.get_untracked() {
+            layer.set_inner_html(&fold_layer_html);
         }
 
-        let mut lexer = Lexer::new();
-        let line_renders: Vec<LineRender> = render::build_line_renders(&state.model, &decor);
-        let plan = fold::view_plan(&state.folds, state.model.line_count());
-        let html = render::render_lines_html(
-            &state.model,
-            &state.lang,
-            &mut lexer,
-            &line_renders,
-            plan.as_deref(),
-        );
-        lines_el.set_inner_html(&html);
+        match window {
+            None => {
+                let mut decor: Vec<LineDecor> = split_highlights(&state.model, &state.highlights);
+                if !state.query.is_empty() {
+                    add_match_marks(&state.model, &state.matches, state.active, &mut decor);
+                }
+                let mut lexer = Lexer::new();
+                let line_renders: Vec<LineRender> =
+                    render::build_line_renders(&state.model, &decor);
+                let html = render::render_lines_html(
+                    &state.model,
+                    &state.lang,
+                    &mut lexer,
+                    &line_renders,
+                    plan.as_deref(),
+                );
+                lines_el.set_inner_html(&html);
+                state.window = None;
+                state.windowed = false;
+            }
+            Some(w) => {
+                // The decoration only for the document lines the window paints: a window
+                // is a few dozen rows, the document can be tens of thousands of lines.
+                // The document lines the window paints: with a plan, the rows' own lines
+                // (a marker row paints its start line); without one, the window's rows
+                // are the document lines themselves.
+                let doc_lines: Vec<usize> = match plan.as_deref() {
+                    Some(plan) => plan
+                        .iter()
+                        .enumerate()
+                        .filter(|(row, _)| *row >= w.first && *row < w.last)
+                        .filter_map(|(_, entry)| match entry {
+                            fold::ViewLine::Doc(i) => Some(*i),
+                            fold::ViewLine::Marker(start, _) => Some(*start),
+                            fold::ViewLine::Hidden(_) => None,
+                        })
+                        .collect(),
+                    None => (w.first..w.last.min(state.model.line_count())).collect(),
+                };
+                let last_doc = doc_lines.iter().copied().max().unwrap_or(0);
+                // The lexer state the window's rows restore from: the cache must reach
+                // the last line the window paints (built lazily up to it).
+                state.ensure_line_states(last_doc + 1);
+
+                let mut decor =
+                    highlights::split_highlights_in(&state.model, &state.highlights, &doc_lines);
+                if !state.query.is_empty() {
+                    // The windowed decor is indexed by position in `doc_lines`, not by
+                    // document line: the windowed match marks resolve a match's lines
+                    // through `doc_lines` and mark only the ones the window paints.
+                    highlights::add_match_marks_in(
+                        &state.model,
+                        &state.matches,
+                        state.active,
+                        &doc_lines,
+                        &mut decor,
+                    );
+                }
+                let renders: Vec<(usize, LineRender)> =
+                    render::build_line_renders_for(&state.model, &decor, &doc_lines);
+
+                let rows: Vec<(fold::ViewLine, LineRender)> = match plan.as_deref() {
+                    Some(plan) => plan
+                        .iter()
+                        .enumerate()
+                        .filter(|(row, _)| *row >= w.first && *row < w.last)
+                        .filter_map(|(_row, entry)| {
+                            let line = match entry {
+                                fold::ViewLine::Doc(i) => *i,
+                                fold::ViewLine::Marker(start, _) => *start,
+                                fold::ViewLine::Hidden(_) => return None,
+                            };
+                            renders
+                                .iter()
+                                .find(|(l, _)| *l == line)
+                                .map(|(_, r)| (*entry, r.clone()))
+                        })
+                        .collect(),
+                    None => (w.first..w.last.min(state.model.line_count()))
+                        .map(|i| (fold::ViewLine::Doc(i), renders[i - w.first].1.clone()))
+                        .collect(),
+                };
+
+                let (top_h, bottom_h) =
+                    view_window::spacer_heights(w, state.total_rows, state.line_h_px);
+                let mut lexer = Lexer::new();
+                let html = render::render_window_html(
+                    &state.model,
+                    &state.lang,
+                    &mut lexer,
+                    &rows,
+                    top_h,
+                    bottom_h,
+                    &state.line_states,
+                );
+                lines_el.set_inner_html(&html);
+                state.window = Some(w);
+                state.windowed = true;
+            }
+        }
 
         // The fold layer only scrolls horizontally while its content is wider than the
         // layer itself: give the sizer the textarea's content width (through the
@@ -309,12 +477,62 @@ impl EditorController {
                 .set_property("--ce-fold-w", &format!("{}px", textarea.scroll_width()));
         }
 
+        // The painted row height, re-measured on every paint: a theme or zoom change moves
+        // it without moving the editor's box, and the window math follows it.
+        state.line_h_px = self.measure_line_h();
+
         state.painted = true;
         state.last_relayout = self.layout_metrics();
         // The overlay HTML was just replaced, which resets both layers' scroll; copy the
         // textarea's position back so a repaint while scrolled keeps the painted lines
         // and the fold buttons under the caret.
         self.sync_scroll();
+    }
+
+    /// The row window for the textarea's current scroll position, or `None` while the
+    /// textarea is unmounted or has no box (a hidden root measures zero, and a
+    /// zero-height viewport would paint an empty window): the caller paints in full.
+    fn current_window(&self, state: &EditorState) -> Option<RowWindow> {
+        let textarea = self.textarea_ref.get_untracked()?;
+        let client_h = textarea.client_height();
+        if client_h <= 0 {
+            return None;
+        }
+        Some(view_window::row_window(
+            textarea.scroll_top() as f64,
+            state.line_h_px,
+            client_h as f64,
+            OVERSCAN,
+            state.total_rows,
+        ))
+    }
+
+    /// The painted row height in px: the first `.ce-line`'s measured height, or the
+    /// textarea's computed font size times the 1.5 line height (the `--ce-line-h` formula)
+    /// while no line is painted yet. 0 when neither answers — the window stays off.
+    fn measure_line_h(&self) -> f64 {
+        if let Some(lines) = self.lines_ref.get_untracked() {
+            if let Ok(Some(first)) = lines.query_selector(".ce-line") {
+                let h = first.get_bounding_client_rect().height();
+                if h > 0.0 {
+                    return h;
+                }
+            }
+        }
+        // The custom property itself is unreadable text (`calc(...)`): the font size is
+        // the number behind it, and the line height is exactly 1.5 of it.
+        let Some(textarea) = self.textarea_ref.get_untracked() else { return 0.0 };
+        let Some(window) = web_sys::window() else { return 0.0 };
+        let computed = window
+            .get_computed_style(&textarea)
+            .ok()
+            .flatten()
+            .and_then(|style| style.get_property_value("font-size").ok());
+        let size = computed
+            .as_deref()
+            .and_then(|s| s.strip_suffix("px"))
+            .and_then(|s| s.parse::<f64>().ok());
+        size.map(|s| s * 1.5).filter(|s| *s > 0.0).unwrap_or(0.0)
     }
 
     /// `(root width, root height, textarea content width)` — the metrics the overlay
@@ -335,18 +553,20 @@ impl EditorController {
 
     /// Re-applies the overlay geometry after the container was resized (a panel drag, a
     /// tab switch, a window resize): the fold layer's sizer follows the textarea's
-    /// content width, and the layers re-align and re-sync with the textarea. A no-op
-    /// when the metrics stand since the last paint — a resize event that changed
-    /// nothing in the editor's box costs nothing here.
+    /// content width, and the layers re-align and re-sync with the textarea. A windowed
+    /// overlay repaints too — its window follows the new viewport. A no-op when the
+    /// metrics stand since the last paint — a resize event that changed nothing in the
+    /// editor's box costs nothing here.
     pub fn relayout(&self) {
         let metrics = self.layout_metrics();
-        {
+        let windowed = {
             let mut state = self.state.lock().unwrap();
             if state.last_relayout == metrics {
                 return;
             }
             state.last_relayout = metrics;
-        }
+            state.windowed
+        };
         if let (Some(layer), Some(textarea)) =
             (self.fold_layer_ref.get_untracked(), self.textarea_ref.get_untracked())
         {
@@ -355,7 +575,11 @@ impl EditorController {
                 .style()
                 .set_property("--ce-fold-w", &format!("{}px", textarea.scroll_width()));
         }
-        self.sync_scroll();
+        if windowed {
+            self.paint(true);
+        } else {
+            self.sync_scroll();
+        }
     }
 
     /// Toggles the fold starting at document line `line`. The textarea value follows the

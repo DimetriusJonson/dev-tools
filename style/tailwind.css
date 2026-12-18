@@ -504,6 +504,14 @@ html[data-theme="dark"] {
   width: max-content;
 }
 
+/* The windowed overlay paints rows only around the viewport: the spacers stand in for
+   the rows above and below the window, so the layer's scrollHeight (and with it the
+   scroll range) matches the full document. They must never take the pointer. */
+.ce-spacer {
+  display: block;
+  pointer-events: none;
+}
+
 .ce-gutter {
   flex: none;
   width: calc(var(--ce-gutter-ch) * 1ch + 1ch);

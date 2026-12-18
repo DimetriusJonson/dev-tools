@@ -1,0 +1,136 @@
+//! The painted-row window: which view rows the overlay paints for the current scroll
+//! position, and the spacer heights that keep the overlay's scroll range at the
+//! document's full height.
+//!
+//! Everything here is pure arithmetic over view rows (the rows of the projected view,
+//! not document lines: a collapsed fold is a single row), so it is unit-tested on the
+//! host. `line_h == 0` means "not measured yet": the window then covers everything.
+
+use super::render::FoldButton;
+
+/// Below this many view rows the overlay is painted in full: the window machinery
+/// (spacers, state restore) would cost more than it saves, and a full paint is the
+/// instant rollback of the virtualization by one constant.
+pub const VIRTUAL_MIN_ROWS: usize = 300;
+
+/// A half-open range `[first, last)` of painted view rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct RowWindow {
+    pub first: usize,
+    pub last: usize,
+}
+
+/// The rows to paint for `scroll_top`: the rows intersecting `[scroll_top,
+/// scroll_top + client_h)` plus `overscan` rows on each side, clamped to
+/// `[0, total_rows)`. With `line_h == 0` (unmeasured) or a degenerate viewport the
+/// window covers everything, so the first paint is always complete.
+pub fn row_window(
+    scroll_top: f64,
+    line_h: f64,
+    client_h: f64,
+    overscan: usize,
+    total_rows: usize,
+) -> RowWindow {
+    if line_h <= 0.0 || total_rows == 0 {
+        return RowWindow { first: 0, last: total_rows };
+    }
+    let scroll_top = scroll_top.max(0.0);
+    let first_visible = (scroll_top / line_h).floor() as usize;
+    let first = first_visible.saturating_sub(overscan).min(total_rows);
+    // The first row *below* the viewport: the last painted row is one past it, plus
+    // the overscan below.
+    let below = ((scroll_top + client_h) / line_h).ceil() as usize;
+    let last = below.saturating_add(overscan).min(total_rows).max(first);
+    RowWindow { first, last }
+}
+
+/// The spacer heights in px: the rows above and below the window. Their sum plus the
+/// window's own rows is the document's full height, so the overlay's `scrollHeight`
+/// (and with it the synced scroll) stays at the document's range.
+pub fn spacer_heights(w: RowWindow, total_rows: usize, line_h: f64) -> (f64, f64) {
+    let top = w.first.min(total_rows) as f64 * line_h;
+    let bottom = total_rows.saturating_sub(w.last.min(total_rows)) as f64 * line_h;
+    (top, bottom)
+}
+
+/// The fold buttons whose row falls inside the window; buttons are positioned by
+/// their absolute row, so filtering keeps them aligned without any offset math.
+pub fn fold_buttons_in_window(buttons: &[FoldButton], w: RowWindow) -> &[FoldButton] {
+    let from = buttons.partition_point(|b| b.row < w.first).min(buttons.len());
+    let to = from + buttons[from..].iter().take_while(|b| b.row < w.last).count();
+    buttons[from..to].into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn btn(row: usize) -> FoldButton {
+        FoldButton { row, start: row, collapsed: false }
+    }
+
+    #[test]
+    fn a_document_shorter_than_the_screen_paints_everything() {
+        // 10 rows, a 1000px viewport at 20px/row: everything is visible.
+        let w = row_window(0.0, 20.0, 1000.0, 5, 10);
+        assert_eq!(w, RowWindow { first: 0, last: 10 });
+        assert_eq!(spacer_heights(w, 10, 20.0), (0.0, 0.0));
+    }
+
+    #[test]
+    fn an_unmeasured_line_height_paints_everything() {
+        let w = row_window(1234.0, 0.0, 600.0, 5, 10_000);
+        assert_eq!(w, RowWindow { first: 0, last: 10_000 });
+        assert_eq!(spacer_heights(w, 10_000, 0.0), (0.0, 0.0));
+    }
+
+    #[test]
+    fn scrolling_to_the_end_clamps_and_keeps_the_height() {
+        let total = 10_000;
+        let line_h = 20.0;
+        // Past the end: the window clamps to the document and the spacers still add
+        // up to the full height.
+        let w = row_window(1e9, 20.0, 600.0, 5, total);
+        assert_eq!(w.last, total);
+        assert!(w.first > 0);
+        let (top, bottom) = spacer_heights(w, total, line_h);
+        assert_eq!(top + bottom + (w.last - w.first) as f64 * line_h, total as f64 * line_h);
+        // A window at the very end has no rows below it.
+        assert_eq!(bottom, 0.0);
+    }
+
+    #[test]
+    fn the_window_covers_the_viewport_and_grows_with_overscan() {
+        let line_h = 20.0;
+        let w = row_window(1000.0, line_h, 600.0, 5, 10_000);
+        // Visible rows: 50..80; with overscan 5: 45..85.
+        assert_eq!(w, RowWindow { first: 45, last: 85 });
+        // Monotonic in the scroll position.
+        let prev = row_window(980.0, line_h, 600.0, 5, 10_000);
+        assert!(w.first >= prev.first && w.last >= prev.last);
+        // A bigger viewport paints at least as much.
+        let big = row_window(1000.0, line_h, 5000.0, 5, 10_000);
+        assert!(big.first <= w.first && big.last >= w.last);
+    }
+
+    #[test]
+    fn the_spacers_plus_the_window_rows_are_the_full_height() {
+        for scroll in [0.0, 137.5, 1000.0, 99_999.0] {
+            let w = row_window(scroll, 20.0, 601.0, 7, 5000);
+            let (top, bottom) = spacer_heights(w, 5000, 20.0);
+            assert_eq!(top + bottom + (w.last - w.first) as f64 * 20.0, 5000.0 * 20.0);
+            assert!(w.first <= w.last);
+        }
+    }
+
+    #[test]
+    fn fold_buttons_are_filtered_by_their_row() {
+        let buttons = vec![btn(0), btn(3), btn(9), btn(50), btn(51)];
+        let w = RowWindow { first: 4, last: 51 };
+        let in_window = fold_buttons_in_window(&buttons, w);
+        assert_eq!(in_window.iter().map(|b| b.row).collect::<Vec<_>>(), vec![9, 50]);
+        // The full window keeps everything; an empty window keeps nothing.
+        assert_eq!(fold_buttons_in_window(&buttons, RowWindow::default()).len(), 0);
+        assert_eq!(fold_buttons_in_window(&buttons, RowWindow { first: 0, last: 100 }).len(), 5);
+    }
+}

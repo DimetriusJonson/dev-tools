@@ -17,6 +17,7 @@ mod model;
 mod render;
 mod search;
 mod syntax;
+mod view_window;
 
 pub use component::CodeEditor;
 pub use highlights::EditorHighlight;

@@ -184,7 +184,15 @@ pub fn view_plan(folds: &[Fold], line_count: usize) -> Option<Vec<ViewLine>> {
     Some(plan)
 }
 
-/// The fold starting at document line `line`, if any. Folds are sorted by start with one
+/// The number of painted view rows the plan produces: every entry but the hidden
+/// ones — a collapsed fold's lines leave the view and its marker is the single row
+/// that stands in for them. This is the row count the window math and the textarea's
+/// value agree on (`project` emits exactly these rows, one per line).
+pub fn view_row_count(plan: &[ViewLine]) -> usize {
+    plan.iter().filter(|e| !matches!(e, ViewLine::Hidden(_))).count()
+}
+
+/// The fold starting at document line `line`, if any. Folds are sorted with one
 /// per start line, so a binary search finds it.
 fn fold_at(folds: &[Fold], line: usize) -> Option<Fold> {
     folds.binary_search_by(|f| f.start.cmp(&line)).ok().map(|idx| folds[idx])
@@ -1037,6 +1045,36 @@ mod tests {
         let view = project(&model, &folds).unwrap();
         assert_eq!(view.matches(FOLD_MARKER).count(), 1);
         assert_eq!(expand(&model, &folds, &view).unwrap(), text);
+    }
+
+    /// The window math counts painted view rows; the textarea's value carries exactly
+    /// those rows (one per line). If the two counts ever diverged, the spacers and the
+    /// synced scroll would drift apart — this is the invariant that must not break.
+    #[test]
+    fn the_plan_rows_and_the_projected_view_lines_always_agree() {
+        let texts = [
+            "<?xml version=\"1.0\"?>\n<root>\n  <child/>\n  text\n</root>\n",
+            "<a>\n<b>\nx\n</b>\n</a>",
+            "{\n  \"a\": [\n    1\n  ]\n}",
+            "plain\ntext\nno folds here",
+        ];
+        for text in texts {
+            for lang in ["xml", "json"] {
+                let model = TextModel::new(text);
+                let folds = compute(text, lang);
+                // Collapsed and unfolded alike: the painted rows are the view's lines.
+                for collapsed in [false, true] {
+                    let folds: Vec<Fold> = folds.iter().map(|f| Fold { collapsed, ..*f }).collect();
+                    let painted = view_plan(&folds, model.line_count())
+                        .map(|plan| view_row_count(&plan))
+                        .unwrap_or(model.line_count());
+                    let lines = project(&model, &folds)
+                        .map(|view| view.split('\n').count())
+                        .unwrap_or(model.line_count());
+                    assert_eq!(painted, lines, "{lang}: {text:?}");
+                }
+            }
+        }
     }
 
     #[test]

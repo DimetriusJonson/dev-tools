@@ -8,13 +8,14 @@ use super::fold;
 use super::fold::ViewLine;
 use super::highlights::LineDecor;
 use super::model::TextModel;
-use super::syntax::{Lexer, Token};
+use super::syntax::{Lexer, LexerState, Token};
 
 /// A painted range of one overlay line, in byte offsets of the line.
 pub type LineMark = (usize, usize, &'static str);
 
 /// What one overlay line is painted with: classes for the line box itself and marks
 /// inside it, both in byte offsets of the line.
+#[derive(Clone)]
 pub struct LineRender {
     pub classes: String,
     pub marks: Vec<LineMark>,
@@ -53,22 +54,15 @@ pub fn render_lines_html(
                         let _ = lexer.lex_line(lang, model.line_text(*i));
                     }
                     ViewLine::Marker(start, end) => {
-                        // The fold's one row: the start line's painted content, then a
-                        // grey ellipsis and the fold's closing token — the XML closing tag
-                        // in the tag colour, the JSON closing bracket in plain ink.
-                        let mut suffix = String::from("<span class=\"ce-fold-marker\">...</span>");
-                        if lang == "json" {
-                            if let Some(close) = fold::json_close(model.line_text(*end)) {
-                                suffix.push_str(&escape_to_string(&close.to_string()));
-                            }
-                        } else if let Some(close) = fold::close_tag(model.line_text(*start)) {
-                            suffix.push_str("<span class=\"");
-                            suffix.push_str(super::syntax::CLS_TAG);
-                            suffix.push_str("\">");
-                            suffix.push_str(&escape_to_string(&close));
-                            suffix.push_str("</span>");
-                        }
-                        paint_line_with(&mut out, model, lang, lexer, *start, &lines[*start], &suffix);
+                        paint_line_with(
+                            &mut out,
+                            model,
+                            lang,
+                            lexer,
+                            *start,
+                            &lines[*start],
+                            &marker_suffix(model, lang, *start, *end),
+                        );
                     }
                 }
             }
@@ -76,6 +70,74 @@ pub fn render_lines_html(
     }
 
     out
+}
+
+/// Renders one window of the overlay: a top spacer, the window's rows, a bottom
+/// spacer — the spacers keep the layer's `scrollHeight` at the document's full
+/// height so the synced scroll does not move.
+///
+/// `rows` pairs every painted row's plan entry with its decoration, in row order;
+/// hidden rows never appear here. `states` is the per-document-line lexer state
+/// cache (the state **after** line `i`), so every row restores the state its
+/// document line is lexed under instead of lexing everything before the window:
+/// the lines outside the window are not touched at all.
+pub fn render_window_html(
+    model: &TextModel,
+    lang: &str,
+    lexer: &mut Lexer,
+    rows: &[(ViewLine, LineRender)],
+    top_h: f64,
+    bottom_h: f64,
+    states: &[LexerState],
+) -> String {
+    let mut out = String::with_capacity((rows.len() + 2) * 96);
+    push_spacer(&mut out, top_h);
+    for (entry, line_render) in rows {
+        let (line_idx, suffix) = match entry {
+            ViewLine::Doc(i) => (*i, String::new()),
+            ViewLine::Marker(start, end) => (*start, marker_suffix(model, lang, *start, *end)),
+            // A hidden row is not a painted row; `rows` never carries one.
+            ViewLine::Hidden(_) => continue,
+        };
+        // The state the document line is lexed under: the cache's state after the
+        // line before it — the default at the document start. The cache is exact
+        // (built by the same scan the unwindowed paint runs), so restoring per row
+        // paints the same tokens the full path would.
+        let before =
+            line_idx.checked_sub(1).and_then(|prev| states.get(prev)).copied().unwrap_or_default();
+        lexer.restore(before);
+        paint_line_with(&mut out, model, lang, lexer, line_idx, line_render, &suffix);
+    }
+    push_spacer(&mut out, bottom_h);
+    out
+}
+
+/// The ellipsis and the fold's closing token appended to its single marker row:
+/// the JSON closing bracket, or the XML closing tag in the tag colour.
+fn marker_suffix(model: &TextModel, lang: &str, start: usize, end: usize) -> String {
+    let mut suffix = String::from("<span class=\"ce-fold-marker\">...</span>");
+    if lang == "json" {
+        if let Some(close) = fold::json_close(model.line_text(end)) {
+            suffix.push_str(&escape_to_string(&close.to_string()));
+        }
+    } else if let Some(close) = fold::close_tag(model.line_text(start)) {
+        suffix.push_str("<span class=\"");
+        suffix.push_str(super::syntax::CLS_TAG);
+        suffix.push_str("\">");
+        suffix.push_str(&escape_to_string(&close));
+        suffix.push_str("</span>");
+    }
+    suffix
+}
+
+/// A spacer div holding the rows above or below the window; nothing to hold for a
+/// zero height (the document edge).
+fn push_spacer(out: &mut String, height: f64) {
+    if height > 0.0 {
+        out.push_str("<div class=\"ce-spacer\" style=\"height: ");
+        out.push_str(&height.to_string());
+        out.push_str("px\"></div>");
+    }
 }
 
 /// One `<div class="ce-line">…</div>`: the gutter number and the lexed, decorated line.
@@ -252,7 +314,7 @@ fn classes_at(tokens: &[Token], marks: &[LineMark], offset: usize, cursor: &mut 
     classes.join(" ")
 }
 
-/// Builds the [`LineRender`] of every line from its [`LineDecor`]s.
+/// Builds the [`LineRender`]s of the whole document from its [`LineDecor`]s.
 pub fn build_line_renders(model: &TextModel, decor: &[LineDecor]) -> Vec<LineRender> {
     decor
         .iter()
@@ -260,6 +322,31 @@ pub fn build_line_renders(model: &TextModel, decor: &[LineDecor]) -> Vec<LineRen
         .map(|(line_idx, d)| LineRender {
             classes: d.line_classes.join(" "),
             marks: decor_marks(model, line_idx, d),
+        })
+        .collect()
+}
+
+/// Builds the [`LineRender`]s of the document lines `lines`, in `lines` order: the
+/// windowed paint asks for the document lines its window paints and pairs each result
+/// with its line, so the rows' decoration stays indexable by position. `decor` has one
+/// entry per line of `lines`, as [`super::highlights::split_highlights_in`] returns.
+pub fn build_line_renders_for(
+    model: &TextModel,
+    decor: &[LineDecor],
+    lines: &[usize],
+) -> Vec<(usize, LineRender)> {
+    debug_assert_eq!(lines.len(), decor.len());
+    lines
+        .iter()
+        .zip(decor)
+        .map(|(&line, d)| {
+            (
+                line,
+                LineRender {
+                    classes: d.line_classes.join(" "),
+                    marks: decor_marks(model, line, d),
+                },
+            )
         })
         .collect()
 }
@@ -417,6 +504,69 @@ mod tests {
         let lines = [LineRender { classes: String::new(), marks: vec![(1, 4, "m")] }];
         let html = render_lines_html(&model, "json", &mut lexer, &lines, None);
         assert!(html.contains("<span class=\"tok-keyword m\">&quot;a&quot;</span>"));
+    }
+
+    #[test]
+    fn window_paints_the_spacers_bracketing_the_rows() {
+        let model = TextModel::new("<!-- a\n<!-- b\nx\ny");
+        let rows = vec![(fold::ViewLine::Doc(1), plain()), (fold::ViewLine::Doc(2), plain())];
+        // The states the full scan leaves after lines 0 and 1: the window restores
+        // row 1 under the state line 0 left, row 2 under the state line 1 left.
+        let states = {
+            let mut s = vec![];
+            let mut lexer = Lexer::new();
+            for line in ["<!-- a", "<!-- b"] {
+                lexer.skip_line("xml", line);
+                s.push(lexer.state());
+            }
+            s
+        };
+        let mut lexer = Lexer::new();
+        let html = render_window_html(&model, "xml", &mut lexer, &rows, 48.0, 96.0, &states);
+        // The spacers keep the layer's scroll range at the document's full height.
+        assert!(html.starts_with("<div class=\"ce-spacer\" style=\"height: 48px\"></div>"));
+        assert!(html.ends_with("<div class=\"ce-spacer\" style=\"height: 96px\"></div>"));
+        // Only the window's rows are painted, with their own gutter numbers.
+        assert_eq!(html.matches("class=\"ce-line\"").count(), 2);
+        assert!(html.contains("<span class=\"ce-gutter\">2</span>"));
+        assert!(html.contains("<span class=\"ce-gutter\">3</span>"));
+        // The restored state makes row 1's `<!-- b` a comment, exactly as the full
+        // scan lexes it: the window paints the same tokens the unwindowed path would.
+        assert!(html.contains("<span class=\"tok-comment\">"));
+    }
+
+    #[test]
+    fn window_paints_the_marker_row_with_its_suffix() {
+        let model = TextModel::new("<root>\n  hidden\n</root>");
+        let rows = vec![(fold::ViewLine::Marker(0, 2), plain())];
+        let mut lexer = Lexer::new();
+        let html = render_window_html(&model, "xml", &mut lexer, &rows, 0.0, 0.0, &[]);
+        assert_eq!(html.matches("class=\"ce-line").count(), 1);
+        assert!(html.contains("<span class=\"ce-gutter\">1</span>"));
+        assert!(html.contains("<span class=\"ce-fold-marker\">...</span>"));
+        assert!(html.contains("<span class=\"tok-tag\">&lt;/root&gt;</span>"));
+        // A zero-height spacer is not painted at all.
+        assert!(!html.contains("ce-spacer"));
+    }
+
+    #[test]
+    fn window_row_restores_the_state_of_the_line_before_it() {
+        let model = TextModel::new("a\n<!-- c\nb");
+        // Row 1 paints line 2: the cache restores from `states[1]`, the state line 1
+        // left — the comment that opened there still swallows the plain `b`.
+        let states = {
+            let mut s = vec![];
+            let mut lexer = Lexer::new();
+            for line in ["a", "<!-- c"] {
+                lexer.skip_line("xml", line);
+                s.push(lexer.state());
+            }
+            s
+        };
+        let rows = vec![(fold::ViewLine::Doc(2), plain())];
+        let mut lexer = Lexer::new();
+        let html = render_window_html(&model, "xml", &mut lexer, &rows, 0.0, 24.0, &states);
+        assert!(html.contains("<span class=\"tok-comment\">b</span>"));
     }
 
     #[test]

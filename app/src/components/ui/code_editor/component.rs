@@ -7,9 +7,9 @@
 use leptos::html::{Div, Input, Textarea};
 use leptos::prelude::*;
 use std::sync::{Arc, Mutex};
-use web_sys::wasm_bindgen::prelude::Closure;
 use web_sys::wasm_bindgen::JsCast;
 use web_sys::wasm_bindgen::JsValue;
+use web_sys::wasm_bindgen::prelude::Closure;
 use web_sys::{ClipboardEvent, Element, KeyboardEvent, MouseEvent};
 
 use crate::i18n::*;
@@ -141,7 +141,9 @@ pub fn CodeEditor(
 
     let on_scroll = {
         let controller = controller.clone();
-        move |_ev| controller.sync_scroll()
+        // The windowed paint repaints the overlay only when the row window moved; a
+        // scroll inside the painted window is a pure scroll sync of the layers.
+        move |_ev| controller.paint_window()
     };
 
     let open_search = {
@@ -473,8 +475,7 @@ pub fn CodeEditor(
                     let controller = controller.clone();
                     Closure::new(move |_, _| controller.relayout())
                 };
-                let Ok(observer) = web_sys::ResizeObserver::new(cb.as_ref().unchecked_ref())
-                else {
+                let Ok(observer) = web_sys::ResizeObserver::new(cb.as_ref().unchecked_ref()) else {
                     return;
                 };
                 let Some(root_el) = root.dyn_ref::<Element>() else { return };
@@ -486,7 +487,7 @@ pub fn CodeEditor(
                     let held = held;
                     // Disconnect before the drop: an observer that is still observing
                     // keeps its JS-side callback table entry alive until the GC.
-                    held.0 .0.disconnect();
+                    held.0.0.disconnect();
                 });
             } else {
                 let on_resize = controller.clone();
@@ -501,10 +502,8 @@ pub fn CodeEditor(
                 on_cleanup(move || {
                     let held = held;
                     let (window, cb) = held.0;
-                    let _ = window.remove_event_listener_with_callback(
-                        "resize",
-                        cb.as_ref().unchecked_ref(),
-                    );
+                    let _ = window
+                        .remove_event_listener_with_callback("resize", cb.as_ref().unchecked_ref());
                 });
             }
         });
