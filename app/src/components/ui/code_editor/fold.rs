@@ -64,6 +64,56 @@ pub fn compute(text: &str, lang: &str) -> Vec<Fold> {
     out
 }
 
+/// Recomputes the folds after an edit and carries the collapsed state over the lines the
+/// edit shifted. A recomputation alone would drop every collapse, which replaces the
+/// textarea's view with the whole document and throws the caret to its end: carrying the
+/// state keeps a folded block folded when the user types above it, so the projected view
+/// stays equal to what the textarea already holds and the caret stays put. A fold the edit
+/// restructured no longer matches its shifted region and comes back unfolded.
+pub fn compute_after_edit(prev: &[Fold], old_text: &str, new_text: &str, lang: &str) -> Vec<Fold> {
+    let mut folds = compute(new_text, lang);
+    if prev.iter().all(|f| !f.collapsed) {
+        return folds;
+    }
+    // Everything from the first differing line on travels by the document's line delta;
+    // a fold wholly before the edit keeps its lines.
+    let first_changed = first_different_line(old_text, new_text);
+    let delta = new_text.split('\n').count() as isize - old_text.split('\n').count() as isize;
+    let shift = |line: usize| {
+        if line >= first_changed {
+            (line as isize + delta).max(0) as usize
+        } else {
+            line
+        }
+    };
+    let kept: Vec<(usize, usize)> = prev
+        .iter()
+        .filter(|f| f.collapsed)
+        .map(|f| (shift(f.start), shift(f.end)))
+        .filter(|(start, end)| end > start)
+        .collect();
+    for fold in &mut folds {
+        if kept.contains(&(fold.start, fold.end)) {
+            fold.collapsed = true;
+        }
+    }
+    folds
+}
+
+/// The index of the first line whose content differs; a document that only grew or
+/// shrank at its end reports the length of the shorter one.
+fn first_different_line(old_text: &str, new_text: &str) -> usize {
+    let mut old = old_text.split('\n');
+    let mut new = new_text.split('\n');
+    let mut idx = 0usize;
+    loop {
+        match (old.next(), new.next()) {
+            (Some(a), Some(b)) if a == b => idx += 1,
+            _ => return idx,
+        }
+    }
+}
+
 /// Collapses the fold starting at line `line`, or expands it when it is already
 /// collapsed; returns whether a fold was found. A line hosting no fold changes nothing
 /// and returns `false`.
@@ -376,7 +426,10 @@ pub fn remove_view_range(text: &str, start: usize, end: usize) -> String {
 /// The closing tag of `line`'s fold — `</a>` — or `None` when the line carries no
 /// foldable opening construct. Self-closing tags on the line are skipped (they open no
 /// region), a tag whose `>` lands on a later line still names its fold, and a line whose
-/// fold is a `<!--` comment mirrors `-->`. The marker row paints it after the ellipsis.
+/// fold is a `<!--` comment mirrors `-->`. When the line opens several regions (`<a><b>`),
+/// the fold is the outermost one — the first opener still unmatched — because
+/// [`compute`] keeps the furthest-reaching fold of a start line. The marker row paints
+/// it after the ellipsis.
 pub fn close_tag(line: &str) -> Option<String> {
     // The opening tags still unmatched on the line: a closer pops its opener, so a
     // line like `<a></a><b>...` folds `<b>` and mirrors `</b>`.
@@ -425,7 +478,7 @@ pub fn close_tag(line: &str) -> Option<String> {
         }
         i += 1;
     }
-    open.last().map(|name| format!("</{name}>"))
+    open.first().map(|name| format!("</{name}>"))
 }
 
 /// The closing bracket of a JSON fold's end line — `}` or `]` — or `None` when the end
@@ -469,6 +522,13 @@ fn utf16_to_byte(text: &str, target: usize) -> usize {
 
 fn is_name_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b':' | b'.')
+}
+
+/// What may appear between a tag's name and its `>`: whitespace, name characters and the
+/// `=` of an attribute. Anything else means the `<` was text, not markup — `if (a < b) {`
+/// inside a `<script>` body must not swallow the next line's `</script>`.
+fn is_attribute_byte(b: u8) -> bool {
+    b.is_ascii_whitespace() || is_name_byte(b) || b == b'='
 }
 
 /// Scans the tag starting at `line[start]` and returns `(end, name, closing, open_quote)`:
@@ -557,6 +617,7 @@ fn xml(text: &str) -> Vec<Fold> {
         }
 
         // A tag opened on an earlier line resumes here: scan for its `>`, quote-aware.
+        let resume_from = i;
         if let Some((name, start, closing)) = open_tag {
             while i < len {
                 let b = bytes[i];
@@ -586,6 +647,26 @@ fn xml(text: &str) -> Vec<Fold> {
                             break;
                         } else if matches!(b, b'"' | b'\'') {
                             in_quote = Some(b);
+                        } else if b == b'/' {
+                            // A `/` ends the tag only when a `>` follows it (`/>`); a bare
+                            // `/` is attribute content (`href=/x`) and the line keeps
+                            // belonging to the tag until something else ends it.
+                            let mut k = i + 1;
+                            while k < len && bytes[k].is_ascii_whitespace() {
+                                k += 1;
+                            }
+                            if k < len && bytes[k] == b'>' {
+                                open_tag = None; // self-closing: it opens no region
+                                i = k + 1;
+                                break;
+                            }
+                        } else if !is_attribute_byte(b) {
+                            // Not attribute content: the `<` was text (`if (a < b) {`),
+                            // so the line is scanned as markup again and the closer
+                            // still matches the opener it belongs to.
+                            open_tag = None;
+                            i = resume_from;
+                            break;
                         }
                     }
                 }
@@ -827,6 +908,20 @@ mod tests {
     }
 
     #[test]
+    fn a_wrapped_tag_with_a_slashed_attribute_keeps_its_fold() {
+        // A `/` inside a wrapped attribute value is content; only a `/` right before the
+        // `>` (whitespace allowed) closes the tag, so `<a>` still folds to `</a>`.
+        let text = "<a\n  href=/x>\n  text\n</a>";
+        assert_eq!(folds_of(&compute(text, "xml")), vec![(0, 3)]);
+    }
+
+    #[test]
+    fn a_wrapped_self_closing_slash_closes_the_tag() {
+        let text = "<a x=\"1\n\" />\n<b>\n</b>";
+        assert_eq!(folds_of(&compute(text, "xml")), vec![(2, 3)]);
+    }
+
+    #[test]
     fn json_matches_braces_and_ignores_string_braces() {
         let text = "{\n  \"a\": [1, \"}\"],\n  \"n\": 1\n}";
         assert_eq!(folds_of(&compute(text, "json")), vec![(0, 3)]);
@@ -972,6 +1067,8 @@ mod tests {
         assert_eq!(expand(&model, &folds, "a\nc"), None);
         // A marker the user typed next to is no longer a marker line.
         assert_eq!(expand(&model, &folds, "ax\nb\nc"), None);
+        // A duplicated marker stands for more folds than there are.
+        assert_eq!(expand(&model, &folds, "a\n\u{E000}\n\u{E000}"), None);
     }
 
     #[test]
@@ -1061,6 +1158,24 @@ mod tests {
     }
 
     #[test]
+    fn selection_text_counts_utf16_units_and_never_splits_a_pair() {
+        let text = "\u{1F600}x\n<g>\ny\n</g>";
+        let model = TextModel::new(text);
+        let mut folds = compute(text, "xml");
+        assert_eq!(folds_of(&folds), vec![(1, 3)]);
+        folds[0].collapsed = true;
+        // The emoji is two UTF-16 units, so the marker row starts at view offset 4.
+        assert_eq!(project(&model, &folds).unwrap(), "\u{1F600}x\n\u{E000}");
+
+        // A selection ending on the line break carries the whole emoji; a start in the
+        // middle of the pair, which no caret can reach, snaps forward to the next char.
+        assert_eq!(selection_text(&model, &folds, 0, 3).unwrap(), "\u{1F600}x");
+        assert_eq!(selection_text(&model, &folds, 1, 3).unwrap(), "x");
+        // The marker row yields the fold's source lines.
+        assert_eq!(selection_text(&model, &folds, 4, 5).unwrap(), "<g>\ny\n</g>");
+    }
+
+    #[test]
     fn remove_view_range_drops_the_utf16_span() {
         // Plain removal; offsets clamp to the text's ends.
         assert_eq!(remove_view_range("hello world", 6, 11), "hello ");
@@ -1104,6 +1219,93 @@ mod tests {
         // The byte-based self-closing check does not panic mid-character: `<a é>` is
         // an ordinary opening tag, so it still names its fold.
         assert_eq!(close_tag("<a é>"), Some("</a>".to_owned()));
+    }
+
+    #[test]
+    fn the_fold_marker_names_the_outermost_opener() {
+        // The fold of line 0 is `<a>`'s, so the marker mirrors `</a>` even though `<b>`
+        // opens after it; a construct closed on the line contributes nothing.
+        assert_eq!(close_tag("<a><b>"), Some("</a>".to_owned()));
+        assert_eq!(close_tag("<a></a><b>"), Some("</b>".to_owned()));
+        assert_eq!(folds_of(&compute("<a><b>\nx\n</b>\n</a>", "xml")), vec![(0, 3)]);
+    }
+
+    #[test]
+    fn angle_brackets_in_text_do_not_break_folds() {
+        // `if (a < b) {` is program text, not markup: an opener whose continuation is not
+        // attribute content is abandoned, so `</script>` still ends `<script>`.
+        let text = "<script>\nif (a < b) { x = 1 }\n</script>";
+        assert_eq!(folds_of(&compute(text, "xml")), vec![(0, 2)]);
+    }
+
+    #[test]
+    fn a_dangling_angle_bracket_yields_to_the_real_closer() {
+        // `<y` runs past the line end, but the `</a>` below belongs to `<a>`: the
+        // dangling opener must not swallow the closer.
+        let text = "<a>\nx <y\n</a>";
+        assert_eq!(folds_of(&compute(text, "xml")), vec![(0, 2)]);
+    }
+
+    #[test]
+    fn an_edit_above_a_collapsed_fold_keeps_it_folded() {
+        let text = "<a>\n  x\n</a>\nrest";
+        let model = TextModel::new(text);
+        let mut folds = compute(text, "xml");
+        folds[0].collapsed = true;
+        assert_eq!(project(&model, &folds).unwrap(), format!("{FOLD_MARKER}\nrest"));
+
+        // Pressing Enter above the fold inserts a line: the fold shifts by one and stays
+        // collapsed, and the projected view is the text the textarea already holds, so
+        // the commit does not reset the value (and with it the caret).
+        let edited = "line\n<a>\n  x\n</a>\nrest";
+        let next = compute_after_edit(&folds, text, edited, "xml");
+        assert_eq!(folds_of(&next), vec![(1, 3)]);
+        assert!(next[0].collapsed);
+        assert_eq!(
+            project(&TextModel::new(edited), &next).unwrap(),
+            format!("line\n{FOLD_MARKER}\nrest")
+        );
+    }
+
+    #[test]
+    fn an_edit_inside_a_visible_line_keeps_the_fold() {
+        let text = "head\n<a>\n  x\n</a>";
+        let mut folds = compute(text, "xml");
+        folds[0].collapsed = true;
+        // Typing within a line changes no line count: the fold keeps its lines.
+        let next = compute_after_edit(&folds, text, "headx\n<a>\n  x\n</a>", "xml");
+        assert_eq!(folds_of(&next), vec![(1, 3)]);
+        assert!(next[0].collapsed);
+    }
+
+    #[test]
+    fn an_edit_that_destroys_a_fold_unfolds_it() {
+        let text = "<a>\n  x\n</a>";
+        let mut folds = compute(text, "xml");
+        folds[0].collapsed = true;
+        // Closing the element on its start line leaves nothing spanning lines.
+        let next = compute_after_edit(&folds, text, "<a></a>\n  x\n</a>", "xml");
+        assert!(next.is_empty());
+    }
+
+    #[test]
+    fn fold_buttons_follow_the_view_rows() {
+        let text = "<a>\n<b>\n  x\n</b>\n</a>\nrest";
+        let folds = compute(text, "xml");
+        assert_eq!(folds_of(&folds), vec![(0, 4), (1, 3)]);
+        // Nothing collapsed: every fold keeps a button on its own line's row.
+        assert_eq!(fold_rows(&folds, 6), vec![(0, 0), (1, 1)]);
+
+        // Collapsing the outer fold hides the inner start line, so the inner fold loses
+        // its button: the view has the marker row and `rest`.
+        let mut outer = folds.clone();
+        outer[0].collapsed = true;
+        assert_eq!(fold_rows(&outer, 6), vec![(0, 0)]);
+
+        // Collapsing only the inner fold keeps both buttons: the marker sits on row 1.
+        let mut inner = folds.clone();
+        inner[1].collapsed = true;
+        assert_eq!(fold_rows(&inner, 6), vec![(0, 0), (1, 1)]);
     }
 
     #[test]

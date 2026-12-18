@@ -82,7 +82,7 @@ pub fn CodeEditor(
             // the hidden lines and leak the markers into the document, so the edit is
             // rejected and the model stands.
             let doc = {
-                let mut state = state.lock().unwrap();
+                let state = state.lock().unwrap();
                 if fold::any_collapsed(&state.folds) {
                     match fold::expand(&state.model, &state.folds, &view) {
                         Some(doc) => doc,
@@ -351,11 +351,10 @@ pub fn CodeEditor(
                 }
                 return;
             }
-            if let Some(textarea) = textarea_ref.get_untracked() {
-                if textarea.value() != next {
-                    let _ = textarea.set_value(&next);
-                }
-            }
+            // `set_text` re-projects the textarea onto the view of the new text (the
+            // collapsed one while folds are folded), so the raw document is not written
+            // into the textarea here: that would flash the hidden lines and reset the
+            // caret once more.
             controller.set_text(&next);
 
             let query = state.lock().unwrap().query.clone();
@@ -456,6 +455,7 @@ pub fn CodeEditor(
                 }
                 on:compositionend={
                     let state = state.clone();
+                    let controller = controller.clone();
                     let commit = commit.clone();
                     let pending_value = pending_value;
                     let root_ref = root_ref;
@@ -465,13 +465,13 @@ pub fn CodeEditor(
                             let _ = root.class_list().remove_1("ce-composing");
                         }
                         // An external value that arrived mid-composition wins over the
-                        // composition the textarea would otherwise re-apply on top.
+                        // composition the textarea would otherwise re-apply on top. It
+                        // goes through the model rather than into the textarea as-is: with
+                        // collapsed folds the document has no marker lines, and the commit
+                        // funnel would reject that as a broken edit.
                         if let Some(external) = pending_value.write().take() {
-                            if let Some(textarea) = textarea_ref.get_untracked() {
-                                if textarea.value() != external {
-                                    let _ = textarea.set_value(&external);
-                                }
-                            }
+                            controller.set_text(&external);
+                            set_value.set(external);
                         }
                         commit.run(());
                     }

@@ -170,4 +170,25 @@ mod tests {
         assert_eq!(decor[1].line_classes, vec!["edge"]);
         assert_eq!(decor[0].line_classes, Vec::<&str>::new());
     }
+
+    #[test]
+    fn the_active_match_is_marked_apart_from_the_others() {
+        let model = super::super::model::TextModel::new("one two\nthree two");
+        let mut decor = split_highlights(
+            &model,
+            &[EditorHighlight { from: 4, to: 7, line: false, class: "ce-diff-line-added" }],
+        );
+        // Offsets are UTF-16 units of the whole document, relative marks come out per line.
+        add_match_marks(&model, &[(4, 7), (14, 17)], 1, &mut decor);
+        assert_eq!(
+            decor[0].marks,
+            vec![(4, 7, "ce-diff-line-added"), (4, 7, "ce-search-mark")]
+        );
+        assert_eq!(decor[1].marks, vec![(6, 9, "ce-search-mark-active")]);
+
+        // A stale match offset after an edit paints nothing.
+        let mut decor = vec![LineDecor::default(); 2];
+        add_match_marks(&model, &[(90, 95)], 0, &mut decor);
+        assert_eq!(decor, vec![LineDecor::default(); 2]);
+    }
 }

@@ -105,20 +105,30 @@ impl EditorController {
     }
 
     /// Replaces the text of the model and re-runs an active search against the new text.
-    /// The folds are recomputed for the new text (and unfolded); the language switch
-    /// keeps its own funnel. The textarea is re-projected onto the new view: the model
-    /// is the source of truth here, and a textarea still holding an old collapsed view
-    /// (with its markers) must not keep them — the next commit would read the markers
-    /// as document text.
+    /// The folds are recomputed for the new text, carrying the collapsed state across the
+    /// lines the edit shifted; the language switch keeps its own funnel. The textarea is
+    /// re-projected onto the new view: the model is the source of truth here, and a
+    /// textarea still holding an old collapsed view (with its markers) must not keep them
+    /// — the next commit would read the markers as document text.
     pub fn set_text(&self, text: &str) {
         {
             let mut state = self.state.lock().unwrap();
             if state.model.text() == text {
                 return;
             }
+            let old = state.model.text().to_owned();
             state.model = TextModel::new(text);
             state.painted = false;
-            state.folds = fold::compute(text, &state.lang);
+            state.folds =
+                fold::compute_after_edit(&state.folds, &old, state.model.text(), &state.lang);
+            // Plain mode paints no overlay and no fold buttons, so a collapsed fold would
+            // hide lines the user can neither see nor unfold: there the view is the plain
+            // document, with no marker lines.
+            if state.is_plain() {
+                for fold in &mut state.folds {
+                    fold.collapsed = false;
+                }
+            }
             if !state.query.is_empty() {
                 state.matches = find_matches(state.model.text(), &state.query);
                 // The document changed under the query: the active match is stale, so the
@@ -391,5 +401,27 @@ mod tests {
         assert!(EditorState::new(&multibyte, "text", false).is_plain());
         // The read-only editor repaints on explicit actions only, so it keeps its overlay.
         assert!(!EditorState::new(&big, "text", true).is_plain());
+    }
+
+    #[test]
+    fn a_fold_cannot_stay_collapsed_in_plain_mode() {
+        let state = Arc::new(Mutex::new(EditorState::new("<a>\n  x\n</a>", "xml", false)));
+        state.lock().unwrap().folds[0].collapsed = true;
+        let controller = EditorController::new(
+            state.clone(),
+            NodeRef::<Div>::new(),
+            NodeRef::<Textarea>::new(),
+            NodeRef::<Div>::new(),
+            NodeRef::<Div>::new(),
+        );
+
+        // An edit that pushes the document over the size guard degrades it to the plain
+        // textarea, which paints no fold buttons: the carried-over collapse would hide
+        // lines the user can neither see nor unfold, so it is dropped.
+        let grown = format!("{}\n<a>\n  x\n</a>", "x\n".repeat(PLAIN_LINE_THRESHOLD));
+        controller.set_text(&grown);
+        let state = state.lock().unwrap();
+        assert!(state.is_plain());
+        assert!(state.folds.iter().all(|f| !f.collapsed));
     }
 }
