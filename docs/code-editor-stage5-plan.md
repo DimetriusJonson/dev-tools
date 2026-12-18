@@ -193,6 +193,9 @@ pub fn fold_buttons_in_window(buttons: &[FoldButton], w: RowWindow) -> Vec<FoldB
   документе.
 - Проверить переключение «обычный ↔ plain» и «plain ↔ windowed» без потери текста, поиска и
   сворачиваний (требование `docs/review-codeeditor.md:320`).
+- Проверить сворачивание фолда выше каретки на большом файле: вид и каретка остаются там, где
+  стояли (фокус textarea возвращается с `preventScroll`), разворачивание возвращает каретку
+  на то же положение.
 
 ## 4. Порядок и откаты
 
@@ -261,7 +264,7 @@ pub fn fold_buttons_in_window(buttons: &[FoldButton], w: RowWindow) -> Vec<FoldB
   не занимает). Ниже свёрнутого фолда painted-строки уезжали на `hidden_before(first)` строк
   относительно скролла, часть viewport'а не красилась, а `scrollHeight` overlay'а становился
   короче `total_rows · line_h` — рассинхрон скролла и кнопок.
-- **Дореализовано из §3 P4** (следующий коммит): `plan_cache` в `EditorState` — план,
+- **Дореализовано из §3 P4** (`45ef01c`): `plan_cache` в `EditorState` — план,
   painted-строки вида и кнопки фолдов, строящиеся один раз из `view_plan` + `fold_rows` и
   инвалидируемые вместе с `painted = false` (`set_text`, `toggle_fold`, `set_lang` — последний
   закрывает и разбросанную по `component.rs` смену языка). Оконная перекраска теперь режет
@@ -286,6 +289,26 @@ pub fn fold_buttons_in_window(buttons: &[FoldButton], w: RowWindow) -> Vec<FoldB
   строки textarea» (`the_plan_rows_and_the_projected_view_lines_always_agree`) уже был из
   P-fold; DOM-часть (`paint_window`, `relayout`, `measure_line_h`) тестов на хосте не имеет —
   закрыта списком ручных прогонов P5.
+
+### 7.2 Курсор и viewport после сворачивания фолда
+
+Симптом (отчёт пользователя): вставлен файл 633 КБ XML, свёрнут первый `<Row …>` — вид
+уезжает в самый конец документа.
+
+- `toggle_fold` читал `selection_start/end` старого вида и ставил в новый те же числа. Фолд
+  выше каретки убирает из вида `fold_span` кодовых единиц, поэтому «оставить смещение на
+  месте» = сдвинуть каретку вперёд на скрытый текст; каретка после вставки стояла в конце
+  документа, и клампинг к длине нового вида доносил её до конца. Перенос теперь идёт по
+  положению в документе: `fold::view_to_doc` (вид → документ, маркер → границы фолда) и
+  `fold::doc_to_view` (документ → вид, offset внутри свёрнутого фолда → его маркер), пара —
+  `fold::remap_selection`.
+- `textarea.focus()` после клика по кнопке прокручивает textarea к каретке: пользователь
+  скроллил к началу, чтобы нажать кнопку, а каретка осталась в конце. Фокус берётся с
+  `FocusOptions::prevent_scroll`, а `scrollTop` textarea возвращается после замены значения
+  (клампинг к новому диапазону) — вид стоит там, где стоял.
+- Тесты на хосте: `a_toggle_carries_the_caret_onto_the_same_document_text`,
+  `a_caret_between_or_past_collapsed_folds_follows_the_document`,
+  `the_caret_offsets_count_utf16_units` (смещения UTF-16, как у `selection_start`).
 
 Остаются ручные браузерные прогоны из списка P5 (в этой среде браузера нет):
 `share_file_view_page` (read-only) на 10k / 100k / 5 МБ XML и JSON, `format_page` и
