@@ -217,8 +217,11 @@ pub fn CodeEditor(
         let close_search = close_search.clone();
         move |ev: KeyboardEvent| {
             // Ctrl on Linux/Windows, Cmd on macOS: without the meta check the browser
-            // would open its own find bar on macOS instead of the editor's.
-            if (ev.ctrl_key() || ev.meta_key()) && matches!(ev.key().as_str(), "f" | "F") {
+            // would open its own find bar on macOS instead of the editor's. The shortcut
+            // matches `code`, the physical key, not `key`, the character: with a Cyrillic
+            // layout Ctrl+F arrives as «ф» and a character match would never fire — the
+            // same for whatever letter any other layout puts on that key.
+            if (ev.ctrl_key() || ev.meta_key()) && ev.code() == "KeyF" {
                 ev.prevent_default();
                 open_search.run(());
             } else if ev.key().as_str() == "F3" {
