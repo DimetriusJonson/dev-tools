@@ -379,6 +379,8 @@ pub fn CodeEditor(
             }
             state.lang = lang.clone();
             state.folds = fold::compute(state.model.text(), &lang);
+            // Lexer states are per-language: nothing carried survives the switch.
+            state.clear_line_states();
             let desired = fold::project(&state.model, &state.folds)
                 .unwrap_or_else(|| state.model.text().to_owned());
             if let Some(textarea) = textarea_ref.get_untracked() {

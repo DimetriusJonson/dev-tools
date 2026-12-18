@@ -14,8 +14,7 @@ use super::highlights::{EditorHighlight, LineDecor, add_match_marks, split_highl
 use super::model::TextModel;
 use super::render::{self, FoldButton, LineRender};
 use super::search::find_matches;
-use super::syntax::Lexer;
-
+use super::syntax::{Lexer, LexerState};
 /// Above this an editable editor stops painting tokens, gutter and diff marks and lets
 /// the plain textarea show the text: rebuilding an overlay for a huge document on every
 /// keystroke would cost more than the highlighting is worth. A read-only editor has no
@@ -57,6 +56,12 @@ pub struct EditorState {
     /// Whether the overlay has been painted since the last text change; the component
     /// uses it to trigger the initial paint after the mount.
     pub painted: bool,
+    /// The lexer state **after** each document line, indexed like the model's lines;
+    /// built lazily (see [`ensure_line_states`](EditorState::ensure_line_states)) and
+    /// invalidated from the first changed line on an edit. Three bools per line, so a
+    /// 100 000-line document costs ~300 KB — and lets a windowed paint restore the
+    /// lexing state at its first line instead of scanning the whole document.
+    line_states: Vec<LexerState>,
 }
 
 impl EditorState {
@@ -73,7 +78,14 @@ impl EditorState {
             folds: fold::compute(text, lang),
             fold_labels: (String::new(), String::new()),
             painted: false,
+            line_states: Vec::new(),
         }
+    }
+
+    /// Clears the lexer state cache: a language switch changes the meaning of every
+    /// carried state, so nothing below survives it.
+    pub fn clear_line_states(&mut self) {
+        self.line_states.clear();
     }
 
     /// True when the editor degrades to a plain textarea: no tokens, gutter or marks.
@@ -87,6 +99,57 @@ impl EditorState {
             self.model.line_count() > PLAIN_LINE_THRESHOLD
                 || self.model.text().len() > PLAIN_BYTE_THRESHOLD
         }
+    }
+
+    /// The lexer state **after** document line `i`, building the cache lazily up to it.
+    /// The states are carried line to line, so the build always starts from the last
+    /// cached one; a full build scans the document once, which is no more work than the
+    /// un-windowed paint used to do.
+    fn ensure_line_states(&mut self, upto: usize) {
+        let upto = upto.min(self.model.line_count());
+        let mut lexer = Lexer::new();
+        if let Some(last) = self.line_states.last() {
+            lexer.restore(*last);
+        }
+        for i in self.line_states.len()..upto {
+            lexer.skip_line(&self.lang, self.model.line_text(i));
+            self.line_states.push(lexer.state());
+        }
+    }
+
+    /// Drops the cached states from the first changed line on: an edit changed the text
+    /// there, so every state below may differ. The scan stops early (the rule from
+    /// `codemirror-rust-port-plan.md` §3.2) where the recomputed state matches the cached
+    /// one again **and** every line below is text-identical — then the cached tail was
+    /// built under identical conditions and stands. A typical single-line edit keeps the
+    /// whole tail below the edit valid; a line-shifting edit rebuilds the cache lazily.
+    fn invalidate_line_states(&mut self, old_text: &str) {
+        let new_text = self.model.text();
+        let first = fold::first_different_line(old_text, new_text);
+        if self.line_states.len() <= first {
+            return; // nothing cached below the edit
+        }
+        let old_lines: Vec<&str> = old_text.split('\n').collect();
+        let new_lines: Vec<&str> = new_text.split('\n').collect();
+        let mut lexer = Lexer::new();
+        if first > 0 {
+            lexer.restore(self.line_states[first - 1]);
+        }
+        let mut i = first;
+        let mut stop = self.line_states.len();
+        while i < stop && i < new_lines.len() {
+            lexer.skip_line(&self.lang, new_lines[i]);
+            let state = lexer.state();
+            let unchanged = state == self.line_states[i];
+            self.line_states[i] = state;
+            if unchanged && old_lines.get(i + 1..) == Some(&new_lines[i + 1..]) {
+                // The cached tail was built under identical conditions: keep it.
+                break;
+            }
+            i += 1;
+        }
+        // A document shorter than the cache leaves stale entries past its last line.
+        self.line_states.truncate(stop.min(new_lines.len()));
     }
 }
 
@@ -128,6 +191,7 @@ impl EditorController {
             let old = state.model.text().to_owned();
             state.model = TextModel::new(text);
             state.painted = false;
+            state.invalidate_line_states(&old);
             state.folds =
                 fold::compute_after_edit(&state.folds, &old, state.model.text(), &state.lang);
             // Plain mode paints no overlay and no fold buttons, so a collapsed fold would
@@ -472,5 +536,91 @@ mod tests {
         let state = state.lock().unwrap();
         assert!(state.is_plain());
         assert!(state.folds.iter().all(|f| !f.collapsed));
+    }
+
+    /// The states a from-scratch full lexing carries after every line.
+    fn full_lex_states(text: &str, lang: &str) -> Vec<LexerState> {
+        let mut lexer = Lexer::new();
+        let mut out = Vec::new();
+        for line in text.split('\n') {
+            lexer.lex_line(lang, line);
+            out.push(lexer.state());
+        }
+        out
+    }
+
+    #[test]
+    fn the_lazy_state_cache_matches_a_full_lexing() {
+        let text = "<!-- open\nstill comment\n<b attr=\"1\">x</b>\n<![CDATA[\ny\n]]>\n<?pi\n?>\n<b>tail</b>";
+        let mut state = EditorState::new(text, "xml", false);
+        let expected = full_lex_states(text, "xml");
+
+        // Built in two steps: the cache resumes from the last state, so a lazy build
+        // must land on the same states as one full pass.
+        state.ensure_line_states(3);
+        assert_eq!(state.line_states.len(), 3);
+        state.ensure_line_states(text.split('\n').count());
+        assert_eq!(state.line_states, expected);
+        // Asking for more than the document has clamps to the last line.
+        state.ensure_line_states(usize::MAX);
+        assert_eq!(state.line_states.len(), expected.len());
+    }
+
+    #[test]
+    fn an_edit_inside_a_comment_invalidates_the_states_below_it() {
+        // The comment stays open to the end, so every line's state is `in_comment`;
+        // closing it on line 1 changes the states of all lines below.
+        let text = "a\n<!-- open\nstill comment\nmore\n";
+        let mut state = EditorState::new(text, "xml", false);
+        state.ensure_line_states(usize::MAX);
+
+        let edited = "a\n-->\nstill comment\nmore\n";
+        state.model = TextModel::new(edited);
+        state.invalidate_line_states(text);
+        let expected = full_lex_states(edited, "xml");
+        assert_eq!(state.line_states.len(), expected.len());
+        assert_eq!(state.line_states, expected);
+    }
+
+    #[test]
+    fn a_state_neutral_single_line_edit_keeps_the_cached_tail() {
+        // Plain text lines carry no state: editing one mid-document changes nothing
+        // below it, so the early stop must keep the whole tail.
+        let text = "aaa\nbbb\nccc\nddd\neee\n";
+        let mut state = EditorState::new(text, "text", false);
+        state.ensure_line_states(usize::MAX);
+        let tail_len = state.line_states.len();
+
+        let edited = "aaa\nBXX\nccc\nddd\neee\n";
+        state.model = TextModel::new(edited);
+        state.invalidate_line_states(text);
+        assert_eq!(state.line_states.len(), tail_len);
+        assert!(state.line_states.iter().all(|s| *s == LexerState::default()));
+    }
+
+    #[test]
+    fn a_growing_edit_rebuilds_the_cache_on_demand() {
+        let text = "<a>\nx\n</a>";
+        let mut state = EditorState::new(text, "xml", false);
+        state.ensure_line_states(usize::MAX);
+
+        let edited = "<a>\nx\n<b>\ny\n</b>\n</a>";
+        state.model = TextModel::new(edited);
+        state.invalidate_line_states(text);
+        // The stale tail is gone (or rebuilt in place); a lazy build lands on the full
+        // lexing of the new document either way.
+        state.ensure_line_states(usize::MAX);
+        let expected = full_lex_states(edited, "xml");
+        assert_eq!(state.line_states.len(), expected.len());
+        assert_eq!(state.line_states, expected);
+    }
+
+    #[test]
+    fn clearing_the_cache_drops_every_state() {
+        let mut state = EditorState::new("<a>\nx\n</a>", "xml", false);
+        state.ensure_line_states(usize::MAX);
+        assert!(!state.line_states.is_empty());
+        state.clear_line_states();
+        assert!(state.line_states.is_empty());
     }
 }

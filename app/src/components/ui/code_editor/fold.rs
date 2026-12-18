@@ -80,11 +80,7 @@ pub fn compute_after_edit(prev: &[Fold], old_text: &str, new_text: &str, lang: &
     let first_changed = first_different_line(old_text, new_text);
     let delta = new_text.split('\n').count() as isize - old_text.split('\n').count() as isize;
     let shift = |line: usize| {
-        if line >= first_changed {
-            (line as isize + delta).max(0) as usize
-        } else {
-            line
-        }
+        if line >= first_changed { (line as isize + delta).max(0) as usize } else { line }
     };
     let kept: Vec<(usize, usize)> = prev
         .iter()
@@ -102,7 +98,7 @@ pub fn compute_after_edit(prev: &[Fold], old_text: &str, new_text: &str, lang: &
 
 /// The index of the first line whose content differs; a document that only grew or
 /// shrank at its end reports the length of the shorter one.
-fn first_different_line(old_text: &str, new_text: &str) -> usize {
+pub fn first_different_line(old_text: &str, new_text: &str) -> usize {
     let mut old = old_text.split('\n');
     let mut new = new_text.split('\n');
     let mut idx = 0usize;

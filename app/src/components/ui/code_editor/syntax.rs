@@ -6,6 +6,7 @@
 //! doctype. JSON strings may not span lines.
 
 /// A highlighted span of one line: `[from, to)` in bytes of that line plus a CSS class.
+#[derive(Debug, PartialEq)]
 pub struct Token {
     pub from: usize,
     pub to: usize,
@@ -18,6 +19,17 @@ pub const CLS_STRING: &str = "tok-string";
 pub const CLS_NUMBER: &str = "tok-number";
 pub const CLS_KEYWORD: &str = "tok-keyword";
 pub const CLS_COMMENT: &str = "tok-comment";
+
+/// The state a [`Lexer`] carries from one line to the next: what opened on this line and
+/// does not close on it. A `Copy` snapshot, so the controller can cache one per document
+/// line (3 bools) and resume a scan at any line instead of lexing the whole document.
+/// The state a [`Lexer`] carries from one line to the next; a cacheable snapshot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct LexerState {
+    xml_in_comment: bool,
+    xml_in_cdata: bool,
+    xml_in_pi: bool,
+}
 
 /// Incremental lexer: one instance per document, `lex_line` per overlay line.
 #[derive(Default, Clone)]
@@ -32,14 +44,45 @@ impl Lexer {
         Self::default()
     }
 
+    /// A snapshot of the state carried into the next line; cacheable per line.
+    pub fn state(&self) -> LexerState {
+        LexerState {
+            xml_in_comment: self.xml_in_comment,
+            xml_in_cdata: self.xml_in_cdata,
+            xml_in_pi: self.xml_in_pi,
+        }
+    }
+
+    /// Resumes from a cached [`LexerState`], so a scan can start mid-document.
+    pub fn restore(&mut self, state: LexerState) {
+        self.xml_in_comment = state.xml_in_comment;
+        self.xml_in_cdata = state.xml_in_cdata;
+        self.xml_in_pi = state.xml_in_pi;
+    }
+
     /// Tokens of `line` for `lang`; empty vec when the language is unknown. Offsets are
     /// byte offsets into `line`.
     pub fn lex_line(&mut self, lang: &str, line: &str) -> Vec<Token> {
         match lang {
-            "xml" | "html" => self.lex_xml_line(line),
+            "xml" | "html" => self.scan_xml_line(line, true),
             "json" => lex_json_line(line),
             _ => Vec::new(),
         }
+    }
+
+    /// Advances the state over `line` without building tokens: for building the per-line
+    /// state cache. Only the xml lexer carries state (JSON strings never span lines), so
+    /// every other language is a no-op.
+    pub fn skip_line(&mut self, lang: &str, line: &str) {
+        if matches!(lang, "xml" | "html") {
+            self.scan_xml_line(line, false);
+        }
+    }
+}
+
+fn push_token(tokens: &mut Vec<Token>, emit: bool, from: usize, to: usize, class: &'static str) {
+    if emit {
+        tokens.push(Token { from, to, class });
     }
 }
 
@@ -50,7 +93,9 @@ fn is_name_byte(b: u8) -> bool {
 }
 
 impl Lexer {
-    fn lex_xml_line(&mut self, line: &str) -> Vec<Token> {
+    /// Scans one xml/html line, advancing the carried state; builds tokens only when
+    /// `emit` is set, so a state-only pass (`skip_line`) never allocates.
+    fn scan_xml_line(&mut self, line: &str, emit: bool) -> Vec<Token> {
         let bytes = line.as_bytes();
         let mut tokens = Vec::new();
         let mut i = 0usize;
@@ -61,12 +106,12 @@ impl Lexer {
                 match line[i..].find("-->") {
                     Some(rel) => {
                         let to = i + rel + 3;
-                        tokens.push(Token { from: i, to, class: CLS_COMMENT });
+                        push_token(&mut tokens, emit, i, to, CLS_COMMENT);
                         self.xml_in_comment = false;
                         i = to;
                     }
                     None => {
-                        tokens.push(Token { from: i, to: bytes.len(), class: CLS_COMMENT });
+                        push_token(&mut tokens, emit, i, bytes.len(), CLS_COMMENT);
                         break;
                     }
                 }
@@ -79,12 +124,12 @@ impl Lexer {
                 match line[i..].find("]]>") {
                     Some(rel) => {
                         let to = i + rel + 3;
-                        tokens.push(Token { from: i, to, class: CLS_STRING });
+                        push_token(&mut tokens, emit, i, to, CLS_STRING);
                         self.xml_in_cdata = false;
                         i = to;
                     }
                     None => {
-                        tokens.push(Token { from: i, to: bytes.len(), class: CLS_STRING });
+                        push_token(&mut tokens, emit, i, bytes.len(), CLS_STRING);
                         break;
                     }
                 }
@@ -97,12 +142,12 @@ impl Lexer {
                 match line[i..].find('>') {
                     Some(rel) => {
                         let to = i + rel + 1;
-                        tokens.push(Token { from: i, to, class: CLS_COMMENT });
+                        push_token(&mut tokens, emit, i, to, CLS_COMMENT);
                         self.xml_in_pi = false;
                         i = to;
                     }
                     None => {
-                        tokens.push(Token { from: i, to: bytes.len(), class: CLS_COMMENT });
+                        push_token(&mut tokens, emit, i, bytes.len(), CLS_COMMENT);
                         break;
                     }
                 }
@@ -114,11 +159,11 @@ impl Lexer {
                 match rest[4..].find("-->") {
                     Some(rel) => {
                         let to = i + 4 + rel + 3;
-                        tokens.push(Token { from: i, to, class: CLS_COMMENT });
+                        push_token(&mut tokens, emit, i, to, CLS_COMMENT);
                         i = to;
                     }
                     None => {
-                        tokens.push(Token { from: i, to: bytes.len(), class: CLS_COMMENT });
+                        push_token(&mut tokens, emit, i, bytes.len(), CLS_COMMENT);
                         self.xml_in_comment = true;
                         break;
                     }
@@ -127,11 +172,11 @@ impl Lexer {
                 match rest[9..].find("]]>") {
                     Some(rel) => {
                         let to = i + 9 + rel + 3;
-                        tokens.push(Token { from: i, to, class: CLS_STRING });
+                        push_token(&mut tokens, emit, i, to, CLS_STRING);
                         i = to;
                     }
                     None => {
-                        tokens.push(Token { from: i, to: bytes.len(), class: CLS_STRING });
+                        push_token(&mut tokens, emit, i, bytes.len(), CLS_STRING);
                         self.xml_in_cdata = true;
                         break;
                     }
@@ -142,11 +187,11 @@ impl Lexer {
                 match rest.find('>') {
                     Some(rel) => {
                         let to = i + rel + 1;
-                        tokens.push(Token { from: i, to, class: CLS_COMMENT });
+                        push_token(&mut tokens, emit, i, to, CLS_COMMENT);
                         i = to;
                     }
                     None => {
-                        tokens.push(Token { from: i, to: bytes.len(), class: CLS_COMMENT });
+                        push_token(&mut tokens, emit, i, bytes.len(), CLS_COMMENT);
                         self.xml_in_pi = true;
                         break;
                     }
@@ -155,7 +200,7 @@ impl Lexer {
                 && rest.len() > 1
                 && (is_name_byte(rest.as_bytes()[1]) || rest.as_bytes()[1] == b'/')
             {
-                i = self.lex_xml_tag(line, i, &mut tokens);
+                i = self.scan_xml_tag(line, i, &mut tokens, emit);
             } else {
                 // Text node: skip to the next `<`. A `<` that opens no tag (the `<` of a
                 // `<=` in minified script, say) is text too and must be passed over, or
@@ -173,7 +218,7 @@ impl Lexer {
 
     /// Scans the tag starting at `<` (byte offset `start`) and emits its tokens; returns
     /// the byte offset just past the closing `>` (or the end of the line).
-    fn lex_xml_tag(&self, line: &str, start: usize, tokens: &mut Vec<Token>) -> usize {
+    fn scan_xml_tag(&self, line: &str, start: usize, tokens: &mut Vec<Token>, emit: bool) -> usize {
         let bytes = line.as_bytes();
         let len = bytes.len();
         let mut j = start + 1;
@@ -188,7 +233,7 @@ impl Lexer {
             j += 1;
         }
         if j > name_start {
-            tokens.push(Token { from: name_from, to: j, class: CLS_TAG });
+            push_token(tokens, emit, name_from, j, CLS_TAG);
         }
 
         while j < len {
@@ -207,14 +252,14 @@ impl Lexer {
                     if j < len {
                         j += 1;
                     }
-                    tokens.push(Token { from: value_start, to: j, class: CLS_STRING });
+                    push_token(tokens, emit, value_start, j, CLS_STRING);
                 }
                 b if is_name_byte(b) => {
                     let name_from = j;
                     while j < len && is_name_byte(bytes[j]) {
                         j += 1;
                     }
-                    tokens.push(Token { from: name_from, to: j, class: CLS_ATTR });
+                    push_token(tokens, emit, name_from, j, CLS_ATTR);
                 }
                 _ => j += 1,
             }
@@ -384,5 +429,47 @@ mod tests {
         assert!(tokens.iter().any(|t| t.class == CLS_STRING && slice(t) == "\"x\\\"q\""));
         assert!(tokens.iter().any(|t| t.class == CLS_KEYWORD && slice(t) == "true"));
         assert!(tokens.iter().any(|t| t.class == CLS_KEYWORD && slice(t) == "null"));
+    }
+
+    #[test]
+    fn state_round_trips_through_restore() {
+        // A fresh lexer restored to a mid-document state lexes the same as one that got
+        // there by scanning: the state cache can resume a scan at any line.
+        let text = "<!-- open\nstill comment\n<?pi\n-> <a> after";
+        let mut full = Lexer::new();
+        let mut resumed = Lexer::new();
+        let lines: Vec<&str> = text.split('\n').collect();
+
+        // Scan the first line, snapshot the state, then keep going two ways.
+        full.lex_line("xml", lines[0]);
+        let state = full.state();
+        resumed.restore(state);
+
+        for (idx, line) in lines[1..].iter().enumerate() {
+            let a = full.lex_line("xml", line);
+            let b = resumed.lex_line("xml", line);
+            assert_eq!(a, b, "line {idx} diverged after restore");
+        }
+        assert_eq!(full.state(), resumed.state());
+        // The snapshot itself: the open comment is the state after line 0.
+        assert!(state != LexerState::default());
+    }
+
+    #[test]
+    fn skip_line_lands_on_the_same_state_as_lex_line() {
+        let text = "<!-- open\nstill\n<![CDATA[\nx\n]]>\n<?pi\n?>";
+        let mut lexing = Lexer::new();
+        let mut skipping = Lexer::new();
+        for line in text.split('\n') {
+            lexing.lex_line("xml", line);
+            skipping.skip_line("xml", line);
+            assert_eq!(lexing.state(), skipping.state());
+        }
+        // Languages without carried state: skip is a no-op.
+        let mut skipping = Lexer::new();
+        skipping.skip_line("json", "\"unclosed");
+        assert_eq!(skipping.state(), LexerState::default());
+        skipping.skip_line("rust", "<!-- x");
+        assert_eq!(skipping.state(), LexerState::default());
     }
 }
