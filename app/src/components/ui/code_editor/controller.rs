@@ -37,6 +37,19 @@ const READ_ONLY_PLAIN_BYTE_THRESHOLD: usize = 5_000_000;
 /// window ahead of it.
 const OVERSCAN: usize = 5;
 
+/// The fold plan cached together with the row data derived from it, valid until the
+/// folds or the text change ([`ensure_plan`](EditorState::ensure_plan)).
+struct PlanCache {
+    /// The plan with its hidden entries, for the unwindowed paint; `None` while
+    /// nothing is collapsed.
+    plan: Option<Vec<fold::ViewLine>>,
+    /// The painted rows in view order; `None` while the document lines *are* the rows.
+    /// The window slices it by view row.
+    painted: Option<Vec<fold::ViewLine>>,
+    /// Every fold button with its view row, in row order.
+    buttons: Vec<FoldButton>,
+}
+
 /// Everything the editor paints: the text model plus the decoration on top of it.
 pub struct EditorState {
     pub model: TextModel,
@@ -85,6 +98,13 @@ pub struct EditorState {
     /// otherwise), cached by the last paint: the scroll handler needs it per event and
     /// must not rebuild the fold plan to get it.
     total_rows: usize,
+    /// The row height the painted spacer px were computed from, so a repaint whose window
+    /// stands still follows a theme change that moved the line height.
+    painted_line_h: f64,
+    /// The plan and the row data cached while the folds and the text stand (`None`
+    /// means stale, see [`ensure_plan`](EditorState::ensure_plan)): the windowed paint
+    /// needs them per repaint, and rebuilding them is O(document).
+    plan_cache: Option<PlanCache>,
 }
 
 impl EditorState {
@@ -107,6 +127,8 @@ impl EditorState {
             window: None,
             windowed: false,
             total_rows: 0,
+            painted_line_h: 0.0,
+            plan_cache: None,
         }
     }
 
@@ -114,6 +136,15 @@ impl EditorState {
     /// carried state, so nothing below survives it.
     pub fn clear_line_states(&mut self) {
         self.line_states.clear();
+    }
+
+    /// Switches the language. Folds and lexer states are per-language, so both caches
+    /// drop with the switch; the caller re-projects the textarea and repaints.
+    pub fn set_lang(&mut self, lang: &str) {
+        self.lang = lang.to_owned();
+        self.folds = fold::compute(self.model.text(), lang);
+        self.clear_line_states();
+        self.plan_cache = None;
     }
 
     /// True when the editor degrades to a plain textarea: no tokens, gutter or marks.
@@ -143,6 +174,32 @@ impl EditorState {
             lexer.skip_line(&self.lang, self.model.line_text(i));
             self.line_states.push(lexer.state());
         }
+    }
+
+    /// Rebuilds the plan cache after the folds or the text invalidated it, refreshing
+    /// [`total_rows`](EditorState::total_rows) from it. The plan and the fold rows are
+    /// O(document) to build while the windowed paint needs their data on every repaint:
+    /// the cache turns a scroll repaint into slicing the painted rows.
+    fn ensure_plan(&mut self) {
+        if self.plan_cache.is_some() {
+            return;
+        }
+        let plan = fold::view_plan(&self.folds, self.model.line_count());
+        let painted = plan.as_ref().map(|plan| view_window::painted_rows(plan));
+        let buttons: Vec<FoldButton> = fold::fold_rows(&self.folds, self.model.line_count())
+            .into_iter()
+            .map(|(row, start)| FoldButton {
+                row,
+                start,
+                collapsed: self
+                    .folds
+                    .binary_search_by(|f| f.start.cmp(&start))
+                    .is_ok_and(|i| self.folds[i].collapsed),
+            })
+            .collect();
+        self.total_rows =
+            plan.as_deref().map(fold::view_row_count).unwrap_or(self.model.line_count());
+        self.plan_cache = Some(PlanCache { plan, painted, buttons });
     }
 
     /// Drops the cached states from the first changed line on: an edit changed the text
@@ -219,6 +276,7 @@ impl EditorController {
             let old = state.model.text().to_owned();
             state.model = TextModel::new(text);
             state.painted = false;
+            state.plan_cache = None;
             state.invalidate_line_states(&old);
             state.folds =
                 fold::compute_after_edit(&state.folds, &old, state.model.text(), &state.lang);
@@ -275,8 +333,12 @@ impl EditorController {
             if state.composing {
                 false
             } else {
+                // The painted spacer px were computed from the row height the *paint*
+                // measured; a theme change moves that height without moving the editor's
+                // box or the window, so the scroll handler measures it too.
+                let line_h = self.measure_line_h();
                 match self.current_window(&state) {
-                    Some(w) => state.window != Some(w),
+                    Some(w) => state.window != Some(w) || state.painted_line_h != line_h,
                     None => false,
                 }
             }
@@ -315,17 +377,27 @@ impl EditorController {
         }
         let _ = root.class_list().remove_1("ce-plain");
 
-        // The plan and the row count every window computation follows.
-        let plan = fold::view_plan(&state.folds, state.model.line_count());
-        state.total_rows =
-            plan.as_deref().map(fold::view_row_count).unwrap_or(state.model.line_count());
+        // The row height, refreshed before the window math: a theme or zoom change moves
+        // it without moving the editor's box, and the window and the spacer px follow it.
+        // Only a *painted* line's height is trusted here — an estimate below the real one
+        // would leave the viewport partly unpainted until the next scroll — so the first
+        // paint, with nothing painted yet, keeps the full paint as its fallback.
+        if let Some(h) = self.measured_line_h() {
+            state.line_h_px = h;
+        }
+
+        // The plan, the painted rows and the fold buttons, cached until the folds or
+        // the text change: a window repaint slices them in O(window) instead of
+        // rebuilding the plan and walking the fold rows per repaint.
+        state.ensure_plan();
+        let total_rows = state.total_rows;
 
         // The window to paint: the whole document while it is small (the window machinery
         // would cost more than it saves — and is the one-constant rollback), while the
         // line height is still unmeasured (the first paint: a full paint is its fallback)
         // or while the editor has no box (a hidden root measures zero, and a zero-height
         // viewport would paint an empty window).
-        let window = if state.total_rows > VIRTUAL_MIN_ROWS && state.line_h_px > 0.0 {
+        let window = if total_rows > VIRTUAL_MIN_ROWS && state.line_h_px > 0.0 {
             self.current_window(&state)
         } else {
             None
@@ -341,22 +413,16 @@ impl EditorController {
         // themselves by the row, so the filtered set stays aligned — while the sizer keeps
         // the document's full height, so the layer's scroll range does not change.
         let fold_layer_html = {
-            let buttons: Vec<FoldButton> = fold::fold_rows(&state.folds, state.model.line_count())
-                .into_iter()
-                .map(|(row, start)| FoldButton {
-                    row,
-                    start,
-                    collapsed: state.folds.iter().any(|f| f.start == start && f.collapsed),
-                })
-                .collect();
-            let buttons = window
-                .map(|w| view_window::fold_buttons_in_window(&buttons, w))
-                .unwrap_or(buttons.as_slice());
+            let cache = state.plan_cache.as_ref().expect("ensure_plan built the cache");
+            let buttons = match window {
+                Some(w) => view_window::fold_buttons_in_window(&cache.buttons, w),
+                None => cache.buttons.as_slice(),
+            };
             render::render_fold_layer(
                 buttons,
                 &state.fold_labels.0,
                 &state.fold_labels.1,
-                state.total_rows,
+                total_rows,
             )
         };
         if let Some(layer) = self.fold_layer_ref.get_untracked() {
@@ -377,7 +443,7 @@ impl EditorController {
                     &state.lang,
                     &mut lexer,
                     &line_renders,
-                    plan.as_deref(),
+                    state.plan_cache.as_ref().expect("ensure_plan built the cache").plan.as_deref(),
                 );
                 lines_el.set_inner_html(&html);
                 state.window = None;
@@ -386,17 +452,17 @@ impl EditorController {
             Some(w) => {
                 // The decoration only for the document lines the window paints: a window
                 // is a few dozen rows, the document can be tens of thousands of lines.
-                // The plan entries the window paints, in row order: hidden entries
-                // consume no view row, so the window indexes the plan by painted rows
-                // ([`plan_rows_in_window`]); without a plan the rows are the document
-                // lines themselves.
-                let entries: Vec<fold::ViewLine> = match plan.as_deref() {
-                    Some(plan) => {
-                        view_window::plan_rows_in_window(plan, w).into_iter().copied().collect()
+                // The cached painted rows are indexed by view row, so the window is a
+                // slice — no plan rebuild per repaint — and it always holds the rows the
+                // viewport shows.
+                let entries: Vec<fold::ViewLine> = {
+                    let cache = state.plan_cache.as_ref().expect("ensure_plan built the cache");
+                    match cache.painted.as_deref() {
+                        Some(painted) => view_window::rows_in_window(painted, w).to_vec(),
+                        None => (w.first..w.last.min(state.model.line_count()))
+                            .map(fold::ViewLine::Doc)
+                            .collect(),
                     }
-                    None => (w.first..w.last.min(state.model.line_count()))
-                        .map(fold::ViewLine::Doc)
-                        .collect(),
                 };
                 // The document lines those rows paint: a marker row paints its start
                 // line; the window never carries a hidden row.
@@ -468,9 +534,11 @@ impl EditorController {
                 .set_property("--ce-fold-w", &format!("{}px", textarea.scroll_width()));
         }
 
-        // The painted row height, re-measured on every paint: a theme or zoom change moves
-        // it without moving the editor's box, and the window math follows it.
+        // The row height the painted spacer px were computed from, recorded for the scroll
+        // handler's comparison; re-measured here so the estimate for a document with no
+        // painted line (the font size) still reaches the next window math.
         state.line_h_px = self.measure_line_h();
+        state.painted_line_h = state.line_h_px;
 
         state.painted = true;
         state.last_relayout = self.layout_metrics();
@@ -498,17 +566,22 @@ impl EditorController {
         ))
     }
 
+    /// The height of a painted line in px, `None` while no line is painted yet: the
+    /// trustworthy source for a repaint's window, because an estimate below the real row
+    /// height would leave the viewport partly unpainted until the next scroll.
+    fn measured_line_h(&self) -> Option<f64> {
+        let lines = self.lines_ref.get_untracked()?;
+        let first = lines.query_selector(".ce-line").ok().flatten()?;
+        let h = first.get_bounding_client_rect().height();
+        if h > 0.0 { Some(h) } else { None }
+    }
+
     /// The painted row height in px: the first `.ce-line`'s measured height, or the
     /// textarea's computed font size times the 1.5 line height (the `--ce-line-h` formula)
     /// while no line is painted yet. 0 when neither answers — the window stays off.
     fn measure_line_h(&self) -> f64 {
-        if let Some(lines) = self.lines_ref.get_untracked() {
-            if let Ok(Some(first)) = lines.query_selector(".ce-line") {
-                let h = first.get_bounding_client_rect().height();
-                if h > 0.0 {
-                    return h;
-                }
-            }
+        if let Some(h) = self.measured_line_h() {
+            return h;
         }
         // The custom property itself is unreadable text (`calc(...)`): the font size is
         // the number behind it, and the line height is exactly 1.5 of it.
@@ -579,7 +652,11 @@ impl EditorController {
     pub fn toggle_fold(&self, start: usize) -> bool {
         let changed = {
             let mut state = self.state.lock().unwrap();
-            !state.is_plain() && fold::toggle(&mut state.folds, start)
+            let changed = !state.is_plain() && fold::toggle(&mut state.folds, start);
+            if changed {
+                state.plan_cache = None;
+            }
+            changed
         };
         if !changed {
             return false;
@@ -885,5 +962,86 @@ mod tests {
         assert!(!state.line_states.is_empty());
         state.clear_line_states();
         assert!(state.line_states.is_empty());
+    }
+
+    #[test]
+    fn the_plan_cache_serves_the_view_rows_and_the_fold_buttons() {
+        let mut state =
+            EditorState::new("<a>\n  <b>1</b>\n</a>\n<c>\n  <d>2</d>\n</c>", "xml", false);
+        state.ensure_plan();
+        // Nothing collapsed: the rows are the document's lines, no plan is needed, and
+        // every fold carries a button.
+        assert_eq!(state.total_rows, state.model.line_count());
+        let cache = state.plan_cache.as_ref().expect("ensure_plan built the cache");
+        assert!(cache.plan.is_none());
+        assert_eq!(cache.buttons.len(), state.folds.len());
+
+        // Collapsing the outer fold replaces its lines with one marker row: the cached
+        // rows, the row count and the button rows follow the *view*, not the plan's entry
+        // positions. This is what the window slices, so a scroll repaint reads O(window).
+        state.folds[0].collapsed = true;
+        state.plan_cache = None; // what `set_text` and `toggle_fold` do
+        state.ensure_plan();
+        let view = fold::project(&state.model, &state.folds)
+            .expect("a collapsed fold projects a view")
+            .lines()
+            .count();
+        assert_eq!(state.total_rows, view);
+
+        let cache = state.plan_cache.as_ref().expect("ensure_plan built the cache");
+        let painted = cache.painted.as_ref().expect("a collapsed fold needs painted rows");
+        assert_eq!(painted.len(), state.total_rows);
+        assert_eq!(painted[0], fold::ViewLine::Marker(0, 2));
+        // A window is a slice of the cached rows and never runs past the view.
+        assert_eq!(view_window::rows_in_window(painted, RowWindow { first: 1, last: 3 }).len(), 2);
+        assert_eq!(
+            view_window::rows_in_window(painted, RowWindow { first: 0, last: 99 }).len(),
+            state.total_rows
+        );
+        // A button sits on its fold's view row: the collapsed fold's button on its marker
+        // row, the other fold's on its start line's row.
+        assert_eq!(cache.buttons.len(), 2);
+        for button in &cache.buttons {
+            let entry = &painted[button.row];
+            assert_eq!(button.collapsed, matches!(entry, fold::ViewLine::Marker(_, _)));
+            let line = match entry {
+                fold::ViewLine::Doc(i) => *i,
+                fold::ViewLine::Marker(i, _) => *i,
+                fold::ViewLine::Hidden(_) => unreachable!("the view paints no hidden row"),
+            };
+            assert_eq!(line, button.start);
+        }
+
+        // The cache is reused while nothing changed.
+        state.ensure_plan();
+        assert_eq!(state.total_rows, view);
+    }
+
+    #[test]
+    fn a_fold_toggle_an_edit_and_a_language_switch_drop_the_plan_cache() {
+        let state = Arc::new(Mutex::new(EditorState::new("<a>\n  x\n</a>", "xml", false)));
+        let controller = EditorController::new(
+            state.clone(),
+            NodeRef::<Div>::new(),
+            NodeRef::<Textarea>::new(),
+            NodeRef::<Div>::new(),
+            NodeRef::<Div>::new(),
+        );
+        state.lock().unwrap().ensure_plan();
+        assert!(state.lock().unwrap().plan_cache.is_some());
+
+        let start = state.lock().unwrap().folds[0].start;
+        assert!(controller.toggle_fold(start));
+        assert!(state.lock().unwrap().plan_cache.is_none());
+
+        state.lock().unwrap().ensure_plan();
+        controller.set_text("<a>\n  x\n</a>\n<b>\n  y\n</b>");
+        assert!(state.lock().unwrap().plan_cache.is_none());
+
+        state.lock().unwrap().ensure_plan();
+        state.lock().unwrap().set_lang("json");
+        assert!(state.lock().unwrap().plan_cache.is_none());
+        // A language switch drops the lexer states with it.
+        assert!(state.lock().unwrap().line_states.is_empty());
     }
 }

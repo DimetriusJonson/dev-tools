@@ -54,24 +54,22 @@ pub fn spacer_heights(w: RowWindow, total_rows: usize, line_h: f64) -> (f64, f64
     (top, bottom)
 }
 
-/// The plan entries the window paints. A [`RowWindow`] ranges painted view rows, and a
-/// plan's [`ViewLine::Hidden`] entries consume no row, so the window indexes the plan by
-/// its **painted** rows: the walk counts only the entries that paint, and the result
-/// holds exactly `last - first` entries in row order. Indexing the plan by its entry
-/// positions instead would shift the painted content below the fold's hidden entries.
-pub fn plan_rows_in_window<'a>(plan: &'a [ViewLine], w: RowWindow) -> Vec<&'a ViewLine> {
-    let mut row = 0usize;
-    let mut out = Vec::with_capacity(w.last.saturating_sub(w.first));
-    for entry in plan {
-        if matches!(entry, ViewLine::Hidden(_)) {
-            continue;
-        }
-        if row >= w.first && row < w.last {
-            out.push(entry);
-        }
-        row += 1;
-    }
-    out
+/// The plan's painted entries in view order: the plan without its [`ViewLine::Hidden`]
+/// entries, so a position in the result *is* a view row. A [`RowWindow`] ranges view rows,
+/// which is why the window works on this projection and not on the plan itself: indexing
+/// the plan by its entry positions would shift the painted content below a fold's hidden
+/// entries. Its length is the plan's [`crate::components::ui::code_editor::fold::view_row_count`].
+pub fn painted_rows(plan: &[ViewLine]) -> Vec<ViewLine> {
+    plan.iter().filter(|entry| !matches!(entry, ViewLine::Hidden(_))).copied().collect()
+}
+
+/// The rows a window paints: the painted rows clamped to `[first, last)`, so the result
+/// holds `last - first` entries whenever the window lies inside the view, and the spacers
+/// plus those entries keep the layer at the document's full height.
+pub fn rows_in_window(painted: &[ViewLine], w: RowWindow) -> &[ViewLine] {
+    let first = w.first.min(painted.len());
+    let last = w.last.min(painted.len()).max(first);
+    &painted[first..last]
 }
 
 /// The fold buttons whose row falls inside the window; buttons are positioned by
@@ -161,18 +159,16 @@ mod tests {
         ];
         assert_eq!(super::super::fold::view_row_count(&plan), 6);
 
-        // View rows [2, 5) are lines 4, 5, 6 — not the plan entries at positions 2..5.
-        let rows = plan_rows_in_window(&plan, RowWindow { first: 2, last: 5 });
-        assert_eq!(rows.len(), 3);
-        assert_eq!(rows[0], &ViewLine::Doc(4));
-        assert_eq!(rows[1], &ViewLine::Doc(5));
-        assert_eq!(rows[2], &ViewLine::Doc(6));
-
+        let painted = painted_rows(&plan);
+        assert_eq!(painted.len(), super::super::fold::view_row_count(&plan));
         // The whole view paints every painted entry — the marker but no hidden rows.
-        let rows = plan_rows_in_window(&plan, RowWindow { first: 0, last: 6 });
-        assert_eq!(rows.len(), 6);
-        assert_eq!(rows[1], &ViewLine::Marker(1, 3));
-        assert!(!rows.iter().any(|e| matches!(e, ViewLine::Hidden(_))));
+        assert_eq!(painted[1], ViewLine::Marker(1, 3));
+        assert!(!painted.iter().any(|e| matches!(e, ViewLine::Hidden(_))));
+
+        // View rows [2, 5) are lines 4, 5, 6 — not the plan entries at positions 2..5,
+        // which would paint the hidden lines and stop one row short of the viewport.
+        let rows = rows_in_window(&painted, RowWindow { first: 2, last: 5 });
+        assert_eq!(rows, &[ViewLine::Doc(4), ViewLine::Doc(5), ViewLine::Doc(6)]);
 
         // Every window paints exactly its own row count, so the spacers plus its rows
         // keep the layer at the full document height.
@@ -182,8 +178,12 @@ mod tests {
             RowWindow { first: 4, last: 6 },
             RowWindow { first: 5, last: 6 },
         ] {
-            assert_eq!(plan_rows_in_window(&plan, w).len(), w.last - w.first);
+            assert_eq!(rows_in_window(&painted, w).len(), w.last - w.first);
         }
+
+        // A window past the end of the view is clamped, never out of bounds.
+        assert!(rows_in_window(&painted, RowWindow { first: 4, last: 99 }).len() <= 6);
+        assert_eq!(rows_in_window(&painted, RowWindow { first: 6, last: 9 }).len(), 0);
     }
 
     #[test]
