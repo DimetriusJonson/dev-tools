@@ -72,6 +72,28 @@ pub fn rows_in_window(painted: &[ViewLine], w: RowWindow) -> &[ViewLine] {
     &painted[first..last]
 }
 
+/// The scroll position that reveals view row `row`: the smallest move from `scroll_top`
+/// that puts the whole row inside `[top, top + client_h)`. A row already fully visible
+/// keeps the scroll where it is. The caller clamps the result to the textarea's own
+/// scroll range; a degenerate input (unmeasured row height, zero-height viewport) leaves
+/// the scroll alone, like [`row_window`] leaves the window complete.
+pub fn reveal_row(scroll_top: f64, line_h: f64, client_h: f64, row: usize) -> f64 {
+    if line_h <= 0.0 || client_h <= 0.0 {
+        return scroll_top;
+    }
+    let top = scroll_top.max(0.0);
+    let row_top = row as f64 * line_h;
+    let row_bottom = row_top + line_h;
+    let mut target = top;
+    if row_top < top {
+        target = row_top;
+    }
+    if row_bottom > target + client_h {
+        target = row_bottom - client_h;
+    }
+    target.max(0.0)
+}
+
 /// The fold buttons whose row falls inside the window; buttons are positioned by
 /// their absolute row, so filtering keeps them aligned without any offset math.
 pub fn fold_buttons_in_window(buttons: &[FoldButton], w: RowWindow) -> &[FoldButton] {
@@ -184,6 +206,31 @@ mod tests {
         // A window past the end of the view is clamped, never out of bounds.
         assert!(rows_in_window(&painted, RowWindow { first: 4, last: 99 }).len() <= 6);
         assert_eq!(rows_in_window(&painted, RowWindow { first: 6, last: 9 }).len(), 0);
+    }
+
+    #[test]
+    fn reveal_row_moves_the_minimum_to_make_the_row_visible() {
+        // 20px rows, a 100px viewport: rows sit at [row*20, row*20+20).
+        // A row below the viewport: scroll until its bottom edge meets the viewport's.
+        assert_eq!(reveal_row(0.0, 20.0, 100.0, 6), 40.0); // row [120,140) → top 40
+        // A row above it: scroll up until its top edge meets the viewport's.
+        assert_eq!(reveal_row(200.0, 20.0, 100.0, 3), 60.0); // row [60,80) → top 60
+        // A row already fully visible: the scroll stands.
+        assert_eq!(reveal_row(100.0, 20.0, 100.0, 5), 100.0); // row [100,120) ⊂ [100,200)
+        assert_eq!(reveal_row(30.0, 20.0, 100.0, 5), 30.0); // row [100,120) ⊂ [30,130)
+        // A row straddling an edge is pulled fully into view — the minimum move that
+        // reveals the whole row, not the whole viewport jump.
+        assert_eq!(reveal_row(110.0, 20.0, 100.0, 5), 100.0); // row [100,120), 10px cut off
+    }
+
+    #[test]
+    fn reveal_row_clamps_and_ignores_degenerate_input() {
+        // Row 0 and a negative scroll never go above the top.
+        assert_eq!(reveal_row(500.0, 20.0, 100.0, 0), 0.0);
+        assert_eq!(reveal_row(-50.0, 20.0, 100.0, 0), 0.0);
+        // An unmeasured row height or a hidden (zero-height) viewport leaves the scroll.
+        assert_eq!(reveal_row(123.0, 0.0, 100.0, 7), 123.0);
+        assert_eq!(reveal_row(123.0, 20.0, 0.0, 7), 123.0);
     }
 
     #[test]

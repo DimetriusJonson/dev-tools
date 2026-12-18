@@ -384,9 +384,34 @@ pub fn map_doc_range(
     let Some(plan) = view_plan(folds, model.line_count()) else {
         return Some((from, to)); // nothing collapsed: the view is the document
     };
+    map_doc_span(model, &plan, from, to).map(|(_, a, b)| (a, b))
+}
+
+/// The view row that carries a UTF-16 range of the document: the painted row whose text
+/// holds the range — the row a search match scrolls into view. `None` exactly when
+/// [`map_doc_range`] is: the range falls in a collapsed fold's hidden lines. With
+/// nothing collapsed the view *is* the document and the row is the document line.
+pub fn view_row_of(model: &TextModel, folds: &[Fold], from: usize, to: usize) -> Option<usize> {
+    let Some(plan) = view_plan(folds, model.line_count()) else {
+        return Some(model.line_at_utf16(from)); // nothing collapsed: the view is the document
+    };
+    map_doc_span(model, &plan, from, to).map(|(row, _, _)| row)
+}
+
+/// The shared walk behind [`map_doc_range`] and [`view_row_of`]: the view row and the
+/// view UTF-16 range `[from, to)` that carry a document range, or `None` when the range
+/// starts or ends outside one painted line. A range maps only when it lies inside a
+/// single painted document line, so the row it maps to is that line's painted row.
+fn map_doc_span(
+    model: &TextModel,
+    plan: &[ViewLine],
+    from: usize,
+    to: usize,
+) -> Option<(usize, usize, usize)> {
     let mut doc = 0usize; // the document UTF-16 offset of the current line's first char
     let mut view = 0usize; // the view UTF-16 offset of the current line's first char
-    for entry in &plan {
+    let mut row = 0usize; // the painted rows above the current entry: its view row
+    for entry in plan {
         match entry {
             ViewLine::Doc(i) => {
                 let len = model.line_text(*i).encode_utf16().count();
@@ -394,10 +419,11 @@ pub fn map_doc_range(
                 // range that starts or ends elsewhere (another line, a fold) has no view
                 // representation and stays unmapped.
                 if from >= doc && to <= doc + len {
-                    return Some((view + from - doc, view + to - doc));
+                    return Some((row, view + from - doc, view + to - doc));
                 }
                 doc += len + 1;
                 view += len + 1;
+                row += 1;
             }
             // The marker row and the hidden lines carry no document text: the doc
             // cursor advances over the fold's lines, the view cursor only over the
@@ -405,6 +431,7 @@ pub fn map_doc_range(
             ViewLine::Marker(start, _) => {
                 doc += model.line_text(*start).encode_utf16().count() + 1;
                 view += 2;
+                row += 1;
             }
             ViewLine::Hidden(start) => {
                 doc += model.line_text(*start).encode_utf16().count() + 1;
@@ -1320,6 +1347,32 @@ mod tests {
         assert_eq!(map_doc_range(&model, &folds, 8, 12), None); // `</a>`
         assert_eq!(map_doc_range(&model, &folds, 12, 13), None); // the fold's closing break
         assert_eq!(map_doc_range(&model, &folds, 8, 17), None); // spanning the fold
+    }
+
+    #[test]
+    fn view_row_of_points_at_the_rows_the_range_lands_on() {
+        let text = "<a>\n  x\n</a>\nmid\n<b>\n  y\n</b>";
+        let model = TextModel::new(text);
+        let mut folds = compute(text, "xml");
+        assert_eq!(folds_of(&folds), vec![(0, 2), (4, 6)]);
+
+        // Nothing collapsed: every document line is a view row, so the row is the line.
+        assert_eq!(view_row_of(&model, &folds, 0, 3), Some(0)); // `<a>`
+        assert_eq!(view_row_of(&model, &folds, 4, 7), Some(1)); // `  x`
+        assert_eq!(view_row_of(&model, &folds, 13, 16), Some(3)); // `mid`
+        assert_eq!(view_row_of(&model, &folds, 21, 24), Some(5)); // `  y`
+
+        // Both folds collapsed: the view is `<marker>\nmid\n<marker>` — `mid` sits on
+        // view row 1, the second fold's hidden lines carry no row.
+        folds[0].collapsed = true;
+        folds[1].collapsed = true;
+        assert_eq!(project(&model, &folds).unwrap(), "\u{E000}\nmid\n\u{E000}");
+        assert_eq!(view_row_of(&model, &folds, 13, 16), Some(1)); // `mid`
+        // The hidden lines have no row — exactly when `map_doc_range` maps to None.
+        assert_eq!(view_row_of(&model, &folds, 0, 3), None); // `<a>`
+        assert_eq!(view_row_of(&model, &folds, 4, 7), None); // `  x`
+        assert_eq!(view_row_of(&model, &folds, 21, 24), None); // `  y`
+        assert_eq!(view_row_of(&model, &folds, 0, 17), None); // spanning both folds
     }
 
     #[test]

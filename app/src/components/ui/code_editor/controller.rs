@@ -729,7 +729,7 @@ impl EditorController {
     /// characters in the view and cannot be selected, so navigation steps over it to the
     /// next match the view can show; when none can, the active match stays put.
     pub fn goto_match(&self, delta: isize) {
-        let range = {
+        let (range, row) = {
             let mut state = self.state.lock().unwrap();
             if state.matches.is_empty() {
                 return;
@@ -748,16 +748,32 @@ impl EditorController {
             let Some(found) = found else { return };
             state.active = found;
             let (from, to) = state.matches[found];
-            fold::map_doc_range(&state.model, &state.folds, from, to)
+            let range = fold::map_doc_range(&state.model, &state.folds, from, to);
+            let row = fold::view_row_of(&state.model, &state.folds, from, to);
+            (range, row)
         };
         let Some((from, to)) = range else { return };
 
         if let Some(textarea) = self.textarea_ref.get_untracked() {
-            // Focus first: a focused textarea scrolls its selection into view itself, so
-            // the caret and the view stay together.
             let _ = textarea.focus();
             let _ = textarea.set_selection_start(Some(from as u32));
             let _ = textarea.set_selection_end(Some(to as u32));
+            // The textarea does not scroll a programmatic selection into view (WebKit
+            // keeps the viewport put), so the match's view row is revealed here: the
+            // minimum scroll that puts the row inside the viewport. The scroll event the
+            // move fires repaints the overlay's window for the new position, and the
+            // repaint below draws the match marks over it.
+            if let Some(row) = row {
+                let target = view_window::reveal_row(
+                    textarea.scroll_top() as f64,
+                    self.measure_line_h(),
+                    textarea.client_height() as f64,
+                    row,
+                );
+                let max_top = textarea.scroll_height().max(textarea.client_height())
+                    - textarea.client_height();
+                let _ = textarea.set_scroll_top((target as i32).clamp(0, max_top));
+            }
         }
         self.render();
     }
