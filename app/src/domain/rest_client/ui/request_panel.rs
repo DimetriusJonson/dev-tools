@@ -41,7 +41,7 @@ pub fn RequestPanel(node_ref: NodeRef<Div>) -> impl IntoView {
                 >
                 <RequestParamsUrl params set_response=response.write_only() />
 
-                <div class="flex min-h-0 flex-1 flex-col gap-2 md:flex-row">
+                <div class="flex min-h-0 flex-1 flex-col gap-2 md:flex-row md:gap-0">
                     <RequestParamsPanel node_ref=params_ref params />
 
                     <DragSplitter

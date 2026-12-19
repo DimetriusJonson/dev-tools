@@ -185,7 +185,7 @@ pub fn WsdlPage() -> impl IntoView {
                     class:hidden=move || wsdl.operation_id.get().is_empty()>
                     <WsdlOperationUrlBar on_execute=on_execute on_abort=on_abort />
 
-                    <div class="flex min-h-0 flex-1 flex-col gap-2 md:flex-row">
+                    <div class="flex min-h-0 flex-1 flex-col gap-2 md:flex-row md:gap-0">
                         <WsdlRequestPanel
                             request_ref
                             on_reset_template=on_reset_template

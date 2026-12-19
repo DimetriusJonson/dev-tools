@@ -66,8 +66,6 @@ pub struct EditorState {
     pub active: usize,
     /// True between `compositionstart` and `compositionend`.
     pub composing: bool,
-    /// True when the value is read-only; the size guard uses different limits for it.
-    pub read_only: bool,
     /// The plain-mode degradation limits `(lines, bytes)`; defaults from `read_only` in
     /// [`new`](EditorState::new), overridable through the `plain_limit` prop.
     pub plain_limits: (usize, usize),
@@ -128,7 +126,6 @@ impl EditorState {
             active: 0,
             query: String::new(),
             composing: false,
-            read_only,
             plain_limits,
             folds: fold::compute(text, lang),
             fold_labels: (String::new(), String::new()),

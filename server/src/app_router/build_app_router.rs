@@ -132,10 +132,8 @@ async fn get_static_file(
     no_cache: bool,
 ) -> Result<Response<AxumBody>, AppError> {
     let req = Request::builder().uri(uri.clone()).body(AxumBody::empty())?;
-    let mut response = ServeDir::new(root)
-        .oneshot(req)
-        .await
-        .map_err(|err| AppError::SystemError(err.to_string()))?;
+    // `oneshot` is infallible (`Infallible` error type), so there is no error to map.
+    let mut response = ServeDir::new(root).oneshot(req).await.unwrap_or_else(|err| match err {});
     if no_cache {
         response
             .headers_mut()
