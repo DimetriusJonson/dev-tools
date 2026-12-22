@@ -8,7 +8,7 @@ use crate::common::ui_utils::save_file_to_disk;
 use crate::components::layout::message_banner::{Messages, show_error, show_info};
 use crate::components::ui::button::{Button, ButtonWidth};
 use crate::components::ui::button_link::{ButtonLink, ButtonLinkColor, ButtonLinkWidth};
-use crate::components::ui::code_editor::{CodeEditor, WrapToggle};
+use crate::components::ui::code_editor::CodeEditor;
 use crate::i18n::*;
 
 #[component]
@@ -62,7 +62,6 @@ pub fn ShareFileViewPage() -> impl IntoView {
     let (text, set_text) = signal("".to_owned());
     let (code_lang, set_code_lang) = signal("text".to_owned());
     let (text_loading, set_text_loading) = signal(false);
-    let wrap = RwSignal::new(false);
     // Set only after the file is both saved on the user's disk and gone from the server,
     // so the fallback shows the confirmation instead of the loading spinner.
     let (removed, set_removed) = signal(false);
@@ -140,9 +139,6 @@ pub fn ShareFileViewPage() -> impl IntoView {
                                     </svg>
                                     <span class="shrink-0">{t_string!(i18n, loading_progress)}</span>
                                 </Show>
-                                <div class="ml-auto">
-                                    <WrapToggle wrap=wrap />
-                                </div>
                             </div>
                             <div class="min-h-0 flex-1">
                                 <CodeEditor
@@ -152,7 +148,6 @@ pub fn ShareFileViewPage() -> impl IntoView {
                                     value=text
                                     set_value=set_text
                                     read_only=true
-                                    wrap=wrap
                                 />
                             </div>
                         </section>
