@@ -84,41 +84,30 @@ pub fn RequestParamsPanel(
         false,
     );
 
-    // The `Format` button is a toggle, like the one on the result panel: turning it on
-    // formats the body, and the accent tint with `aria-pressed` reports the state until
-    // it is turned off again.
-    let auto_format = RwSignal::new(false);
-    let on_format_click = Callback::new(move |_| {
-        let next = !auto_format.get_untracked();
-        auto_format.set(next);
-        if !next {
-            return;
+    // The `Format` button is a plain action button: every click formats the body once.
+    let on_format_body = move |_| match params.read_untracked().body_type().get_untracked() {
+        RequestBodyKind::Json => {
+            let formatted =
+                format_json(params.read_untracked().body().read_untracked().as_borrowed(), 4);
+            params.read_untracked().set_body().set(formatted);
         }
-
-        match params.read_untracked().body_type().get_untracked() {
-            RequestBodyKind::Json => {
-                let formatted =
-                    format_json(params.read_untracked().body().read_untracked().as_borrowed(), 4);
-                params.read_untracked().set_body().set(formatted);
-            }
-            RequestBodyKind::Xml => {
-                let formatted = match format_xml(
-                    params.read_untracked().body().read_untracked().as_borrowed(),
-                    4,
-                ) {
-                    Ok(formatted_xml) => formatted_xml,
-                    Err(err) => {
-                        show_error(err.to_string(), messages);
-                        return;
-                    }
-                };
-                params.read_untracked().set_body().set(formatted);
-            }
-            RequestBodyKind::Text => (),
-            RequestBodyKind::Formencoded => (),
-            RequestBodyKind::Multipart => (),
+        RequestBodyKind::Xml => {
+            let formatted = match format_xml(
+                params.read_untracked().body().read_untracked().as_borrowed(),
+                4,
+            ) {
+                Ok(formatted_xml) => formatted_xml,
+                Err(err) => {
+                    show_error(err.to_string(), messages);
+                    return;
+                }
+            };
+            params.read_untracked().set_body().set(formatted);
         }
-    });
+        RequestBodyKind::Text => (),
+        RequestBodyKind::Formencoded => (),
+        RequestBodyKind::Multipart => (),
+    };
 
     view! {
 
@@ -183,15 +172,8 @@ pub fn RequestParamsPanel(
 
                                 <IconButton
                                     label=move || t_string!(i18n, rest_client_req_body_format_title).to_owned()
-                                    color=Signal::derive(move || {
-                                        if auto_format.get() {
-                                            IconButtonColor::Accent
-                                        } else {
-                                            IconButtonColor::Plain
-                                        }
-                                    })
-                                    pressed=Signal::derive(move || auto_format.get())
-                                    on_click=on_format_click
+                                    color=IconButtonColor::Plain
+                                    on_click=Callback::new(on_format_body)
                                 >
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
                                         stroke-linecap="round" aria-hidden="true"
