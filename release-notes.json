@@ -10,5 +10,9 @@
   "0.6.5": {
     "en": "Share links now have a retention period selector, and the share page opens with File/Content tabs and upload from the editor. Download and remove no longer hang, and the variables table gained a proper empty state. Plus a batch of backend fixes and hardening: proxy IP spoofing, duplicate submissions, expired links staying downloadable, header injection and unbounded caches.",
     "ru": "У ссылок share появился выбор срока хранения, а страница share открывается с вкладками File/Content и загрузкой файла из редактора. Скачивание и удаление больше не зависают, в таблице переменных появилось пустое состояние. Плюс пакет исправлений бэкенда: подмена IP через прокси, повторная отправка, истёкшие ссылки оставались доступными, инъекции в заголовки и неограниченные кэши."
+  },
+  "0.7.0": {
+    "en": "The code editor is now native Rust — no more CodeMirror: faster loading, XML/HTML/JSON folding, search that scrolls matches into view, physical-key shortcuts, virtualized painting and a hard read-only limit for large documents. The REST client result format button toggles autoformatting, and the WSDL response toolbar matches the REST client page.",
+    "ru": "Редактор кода теперь нативный Rust вместо CodeMirror: быстрее загружается, сворачивание XML/HTML/JSON, поиск с прокруткой к совпадениям, горячие клавиши по физическим клавишам, виртуализация отрисовки и жёсткий лимит режима только для чтения для больших документов. Кнопка формата результата в REST client переключает автоформатирование, а панель ответа WSDL приведена к виду страницы REST client."
   }
 }
