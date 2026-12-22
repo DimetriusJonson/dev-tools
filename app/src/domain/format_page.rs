@@ -304,7 +304,7 @@ pub fn FormatPage(
                     </div>
                 </section>
 
-                <div class="flex min-h-0 flex-col items-center justify-center gap-5 px-1 md:w-[232px]">
+                <div class="flex min-h-0 flex-col items-center justify-center gap-4 px-1 md:w-[184px]">
                     <SelectInput
                         name="ident".to_owned()
                         label=move || t_string!(i18n, ident_label).to_owned()
