@@ -4,7 +4,7 @@ use crate::common::ui_utils::copy_to_clipboard;
 use crate::common::xml_processor::{escape_xml, format_xml};
 use crate::components::layout::message_banner::{Messages, show_error, show_info};
 use crate::components::layout::tabs::{TabItem, Tabs};
-use crate::components::ui::code_editor::CodeEditor;
+use crate::components::ui::code_editor::{CodeEditor, WrapToggle};
 use crate::components::ui::icon_button::{IconButton, IconButtonColor};
 use crate::domain::rest_client::model::request_params::RequestParams;
 use crate::domain::rest_client::model::request_result::RequestResult;
@@ -32,6 +32,7 @@ pub fn RequestResultPanel(
 
     let show_preview_html = RwSignal::new(ShowPreviewHtml::None);
     let (proxy_allow, set_proxy_allow) = signal(true);
+    let body_wrap = RwSignal::new(false);
 
     let (tab_selected, set_tab_selected) = signal(0);
     let tab_body_ref = NodeRef::<Div>::new();
@@ -201,6 +202,8 @@ pub fn RequestResultPanel(
                         </label>
 
                         <div class="ml-auto flex items-center gap-1">
+                            <WrapToggle wrap=body_wrap />
+
                             <Show when=move || request_result.read_untracked().lang().read().as_str() == "html">
                                 <IconButton
                                     label=move || if proxy_allow.get() { t_string!(i18n, rest_client_response_html_preview_with_proxy).to_owned() } else { t_string!(i18n, rest_client_response_html_preview).to_owned() }
@@ -292,6 +295,7 @@ pub fn RequestResultPanel(
                             set_value=request_result.read_untracked().set_body()
                             read_only=true
                             hidden=Box::new(move || request_result.read_untracked().body().read().is_empty() || show_preview_html.get() != ShowPreviewHtml::None)
+                            wrap=body_wrap
                         />
 
                         <RequestResultPreviewer params show_preview_html proxy_allow body={request_result.read_untracked().body()} />

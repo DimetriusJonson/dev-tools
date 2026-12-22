@@ -69,6 +69,7 @@
     "code_editor_search_close": "Close search",
     "code_editor_fold_btn": "Fold",
     "code_editor_unfold_btn": "Unfold",
+    "code_editor_wrap_label": "Wrap lines",
 
     "drag_file_descr_1": "Drag and drop file here",
     "drag_file_descr_2": "or click on the area and press Ctrl+V",

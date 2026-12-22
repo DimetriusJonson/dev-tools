@@ -525,6 +525,29 @@ html[data-theme="dark"] {
   flex: none;
 }
 
+/* Wrap mode: the textarea wraps its long lines and the overlay's painted lines wrap at
+   the same width, so a painted row can stand taller than one `--ce-line-h`. The
+   controller keeps the windowed paint off in this mode (the row math assumes a fixed
+   row height), narrows the lines layer to the textarea's client width — the textarea
+   wraps inside its own box, which the vertical scrollbar makes narrower than the root —
+   and positions the fold buttons from the measured rows. */
+.ce-root.ce-wrap .ce-textarea {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.ce-root.ce-wrap .ce-line {
+  width: 100%;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.ce-root.ce-wrap .ce-code {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
 /* The textarea is the only interactive layer: transparent text over the painted overlay,
    a visible caret, and its scroll position drives the overlay through `sync_scroll`. */
 .ce-textarea {

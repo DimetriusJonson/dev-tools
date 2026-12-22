@@ -4,7 +4,7 @@ use crate::common::xml_processor::format_xml;
 use crate::components::layout::drag_splitter::DragSplitter;
 use crate::components::layout::message_banner::{Messages, show_error};
 use crate::components::layout::tabs::{TabItem, Tabs};
-use crate::components::ui::code_editor::CodeEditor;
+use crate::components::ui::code_editor::{CodeEditor, WrapToggle};
 use crate::components::ui::icon_button::{IconButton, IconButtonColor};
 use crate::domain::rest_client::model::request_body_kind::RequestBodyKind;
 use crate::domain::rest_client::model::request_params::RequestParams;
@@ -30,6 +30,7 @@ pub fn RequestParamsPanel(
 
     let update_lock = RwSignal::new(false);
     let (body_tab_selected, set_body_tab_selected) = signal(0);
+    let body_wrap = RwSignal::new(false);
 
     let tab_body_text_ref = NodeRef::<Div>::new();
     let tab_body_form_encoded_ref = NodeRef::<Div>::new();
@@ -83,29 +84,41 @@ pub fn RequestParamsPanel(
         false,
     );
 
-    let on_format_body = move |_| match params.read_untracked().body_type().get_untracked() {
-        RequestBodyKind::Json => {
-            let formatted =
-                format_json(params.read_untracked().body().read_untracked().as_borrowed(), 4);
-            params.read_untracked().set_body().set(formatted);
+    // The `Format` button is a toggle, like the one on the result panel: turning it on
+    // formats the body, and the accent tint with `aria-pressed` reports the state until
+    // it is turned off again.
+    let auto_format = RwSignal::new(false);
+    let on_format_click = Callback::new(move |_| {
+        let next = !auto_format.get_untracked();
+        auto_format.set(next);
+        if !next {
+            return;
         }
-        RequestBodyKind::Xml => {
-            let formatted = match format_xml(
-                params.read_untracked().body().read_untracked().as_borrowed(),
-                4,
-            ) {
-                Ok(formatted_xml) => formatted_xml,
-                Err(err) => {
-                    show_error(err.to_string(), messages);
-                    return;
-                }
-            };
-            params.read_untracked().set_body().set(formatted);
+
+        match params.read_untracked().body_type().get_untracked() {
+            RequestBodyKind::Json => {
+                let formatted =
+                    format_json(params.read_untracked().body().read_untracked().as_borrowed(), 4);
+                params.read_untracked().set_body().set(formatted);
+            }
+            RequestBodyKind::Xml => {
+                let formatted = match format_xml(
+                    params.read_untracked().body().read_untracked().as_borrowed(),
+                    4,
+                ) {
+                    Ok(formatted_xml) => formatted_xml,
+                    Err(err) => {
+                        show_error(err.to_string(), messages);
+                        return;
+                    }
+                };
+                params.read_untracked().set_body().set(formatted);
+            }
+            RequestBodyKind::Text => (),
+            RequestBodyKind::Formencoded => (),
+            RequestBodyKind::Multipart => (),
         }
-        RequestBodyKind::Text => (),
-        RequestBodyKind::Formencoded => (),
-        RequestBodyKind::Multipart => (),
-    };
+    });
 
     view! {
 
@@ -145,42 +158,63 @@ pub fn RequestParamsPanel(
             />
 
             <div node_ref=body_ref class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-line bg-surface shadow-panel">
-                <Tabs class_name="shrink-0 border-b border-line px-2 py-1.5".to_owned()
-                    tab_selected=body_tab_selected set_tab_selected=set_body_tab_selected
-                    items=move || vec![
-                        TabItem::new("JSON", RequestBodyKind::Json.content_type(), tab_body_text_ref),
-                        TabItem::new("XML", RequestBodyKind::Xml.content_type(), tab_body_text_ref),
-                        TabItem::new("Text", RequestBodyKind::Text.content_type(), tab_body_text_ref),
-                        TabItem::new("Form-encode", RequestBodyKind::Formencoded.content_type(), tab_body_form_encoded_ref),
-                        TabItem::new(t_string!(i18n, rest_client_multipart_tab), RequestBodyKind::Multipart.content_type(), tab_body_multipart_ref),
-                    ] />
+                <div class="shrink-0 border-b border-line px-2 py-1.5">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <Tabs class_name="".to_owned()
+                            tab_selected=body_tab_selected set_tab_selected=set_body_tab_selected
+                            items=move || vec![
+                                TabItem::new("JSON", RequestBodyKind::Json.content_type(), tab_body_text_ref),
+                                TabItem::new("XML", RequestBodyKind::Xml.content_type(), tab_body_text_ref),
+                                TabItem::new("Text", RequestBodyKind::Text.content_type(), tab_body_text_ref),
+                                TabItem::new("Form-encode", RequestBodyKind::Formencoded.content_type(), tab_body_form_encoded_ref),
+                                TabItem::new(t_string!(i18n, rest_client_multipart_tab), RequestBodyKind::Multipart.content_type(), tab_body_multipart_ref),
+                            ] />
 
-                <div id="code_editor" node_ref=tab_body_text_ref class="group relative flex-1">
+                        // The wrap and format buttons belong to the markup body tabs only:
+                        // the form-encode and multipart panels have no editor of their own.
+                        <Show when=move || {
+                            matches!(
+                                params.read_untracked().body_type().get(),
+                                RequestBodyKind::Json | RequestBodyKind::Xml
+                            )
+                        }>
+                            <div class="ml-auto flex shrink-0 items-center gap-1">
+                                <WrapToggle wrap=body_wrap />
+
+                                <IconButton
+                                    label=move || t_string!(i18n, rest_client_req_body_format_title).to_owned()
+                                    color=Signal::derive(move || {
+                                        if auto_format.get() {
+                                            IconButtonColor::Accent
+                                        } else {
+                                            IconButtonColor::Plain
+                                        }
+                                    })
+                                    pressed=Signal::derive(move || auto_format.get())
+                                    on_click=on_format_click
+                                >
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+                                        stroke-linecap="round" aria-hidden="true"
+                                    >
+                                        <path d="M3 6h18"></path>
+                                        <path d="M3 12h12"></path>
+                                        <path d="M3 18h15"></path>
+                                    </svg>
+                                </IconButton>
+                            </div>
+                        </Show>
+                    </div>
+                </div>
+
+                <div id="code_editor" node_ref=tab_body_text_ref class="flex-1">
                     <CodeEditor
                         element_id="request-body-code-editor".to_owned()
                         class_name="h-full".to_owned()
                         lang=body_lang
                         value=params.read_untracked().body()
                         set_value=params.read_untracked().set_body()
+                        wrap=body_wrap
                      />
-
-                    <Show when=move || params.read_untracked().body_type().get() != RequestBodyKind::Text>
-                        <IconButton
-                            label=move || t_string!(i18n, rest_client_req_body_format_title).to_owned()
-                            color=IconButtonColor::Plain
-                            class_name="absolute right-1 top-1 hidden group-hover:block z-10".to_owned()
-                            on_click=Callback::new(on_format_body)
-                        >
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
-                                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
-                            >
-                                <path d="M4 7V4h16v3"></path>
-                                <path d="M9 20h6"></path>
-                                <path d="M12 4v16"></path>
-                            </svg>
-                        </IconButton>
-                    </Show>
-
                 </div>
 
                 <div node_ref=tab_body_form_encoded_ref class="flex-1 flex flex-col overflow-y-auto p-3 gap-4">

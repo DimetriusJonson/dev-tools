@@ -18,7 +18,7 @@ use crate::components::layout::message_banner::{Messages, show_error, show_info}
 use crate::components::layout::tabs::{TabItem, Tabs};
 use crate::components::ui::button::{Button, ButtonWidth};
 use crate::components::ui::code_editor::{
-    CodeEditor, READ_ONLY_PLAIN_BYTE_THRESHOLD, READ_ONLY_PLAIN_LINE_THRESHOLD,
+    CodeEditor, WrapToggle, READ_ONLY_PLAIN_BYTE_THRESHOLD, READ_ONLY_PLAIN_LINE_THRESHOLD,
 };
 use crate::components::ui::drag_file::DragFile;
 use crate::components::ui::file_input::FileInput;
@@ -87,6 +87,7 @@ pub fn ShareFileUploadPage() -> impl IntoView {
     let content_name = RwSignal::new(format!("snippet.{}", content_extension(&initial_format)));
     let content_format = RwSignal::new(initial_format);
     let content = RwSignal::new(share_storage.0.get_untracked());
+    let content_wrap = RwSignal::new(false);
 
     // The file name follows the format until the user gives it a name of their own.
     Effect::watch(
@@ -363,6 +364,7 @@ pub fn ShareFileUploadPage() -> impl IntoView {
                                 value=content.read_only()
                                 set_value=content.write_only()
                                 read_only=false
+                                wrap=content_wrap
                                 // The content arrives from the format page's read-only
                                 // editor, and the overlay paint is windowed, so keep the
                                 // highlighting up to the hard limit instead of degrading
@@ -375,7 +377,9 @@ pub fn ShareFileUploadPage() -> impl IntoView {
                             />
                         </div>
 
-                        <div class="flex shrink-0 justify-end">
+                        <div class="flex shrink-0 justify-end gap-2">
+                            <WrapToggle wrap=content_wrap />
+
                             <Button
                                 title=move || "".to_owned()
                                 label=move || t_string!(i18n, share_file_upload_page_upload_btn_label).to_owned()

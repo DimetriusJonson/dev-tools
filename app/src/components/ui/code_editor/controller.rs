@@ -8,6 +8,7 @@
 use leptos::html::{Div, Textarea};
 use leptos::prelude::*;
 use std::sync::{Arc, Mutex};
+use web_sys::wasm_bindgen::JsCast;
 
 use super::fold::{self, Fold};
 use super::highlights::{self, EditorHighlight, LineDecor, add_match_marks, split_highlights};
@@ -66,6 +67,11 @@ pub struct EditorState {
     pub active: usize,
     /// True between `compositionstart` and `compositionend`.
     pub composing: bool,
+    /// Whether the lines wrap at the editor's width. The windowed paint stays off in
+    /// this mode: a wrapped row stands taller than one `--ce-line-h`, so the row math
+    /// (windows, spacers, the fold buttons' fixed row offsets) does not hold, and the
+    /// paint measures the rows instead.
+    pub wrap: bool,
     /// The plain-mode degradation limits `(lines, bytes)`; defaults from `read_only` in
     /// [`new`](EditorState::new), overridable through the `plain_limit` prop.
     pub plain_limits: (usize, usize),
@@ -126,6 +132,7 @@ impl EditorState {
             active: 0,
             query: String::new(),
             composing: false,
+            wrap: false,
             plain_limits,
             folds: fold::compute(text, lang),
             fold_labels: (String::new(), String::new()),
@@ -401,7 +408,7 @@ impl EditorController {
         // line height is still unmeasured (the first paint: a full paint is its fallback)
         // or while the editor has no box (a hidden root measures zero, and a zero-height
         // viewport would paint an empty window).
-        let window = if total_rows > VIRTUAL_MIN_ROWS && state.line_h_px > 0.0 {
+        let window = if !state.wrap && total_rows > VIRTUAL_MIN_ROWS && state.line_h_px > 0.0 {
             self.current_window(&state)
         } else {
             None
@@ -525,6 +532,16 @@ impl EditorController {
             }
         }
 
+        // Wrap mode: the overlay's lines wrap at the textarea's client width and the
+        // fold buttons plus the layer sizer follow the measured rows — a wrapped row
+        // stands taller than one `--ce-line-h`, so the fixed row math would drift.
+        // Unwrapping clears the narrowed width so the layer spans the root again.
+        if state.wrap {
+            self.apply_wrap_geometry();
+        } else if let Some(lines) = self.lines_ref.get_untracked() {
+            let _ = (*lines).style().remove_property("width");
+        }
+
         // The fold layer only scrolls horizontally while its content is wider than the
         // layer itself: give the sizer the textarea's content width (through the
         // `--ce-fold-w` variable), so the synced `scrollLeft` has the same range to
@@ -550,6 +567,61 @@ impl EditorController {
         // textarea's position back so a repaint while scrolled keeps the painted lines
         // and the fold buttons under the caret.
         self.sync_scroll();
+    }
+
+    /// Wrap mode geometry: the lines layer is narrowed to the textarea's client width
+    /// (the textarea wraps inside its own box, which its vertical scrollbar makes
+    /// narrower than the root), and every fold button plus the layer sizer takes its
+    /// position from the painted rows' measured offsets — a wrapped row stands taller
+    /// than one `--ce-line-h`, so the fixed row offsets would drift. Each button
+    /// carries its view row in `data-row`; the painted rows are the layer's children
+    /// in row order (a hidden row paints no child), so the button sits at the measured
+    /// top of the child its fold stands on.
+    fn apply_wrap_geometry(&self) {
+        let (Some(lines), Some(layer), Some(textarea)) = (
+            self.lines_ref.get_untracked(),
+            self.fold_layer_ref.get_untracked(),
+            self.textarea_ref.get_untracked(),
+        ) else {
+            return;
+        };
+        let width = textarea.client_width();
+        if width > 0 {
+            let _ = (*lines).style().set_property("width", &format!("{width}px"));
+        } else {
+            let _ = (*lines).style().remove_property("width");
+        }
+
+        let Ok(buttons) = layer.query_selector_all("button.ce-fold-btn") else {
+            return;
+        };
+        let children = lines.children();
+        // Every top is read before any is written: interleaving the two would thrash
+        // the layout between every button.
+        let tops: Vec<Option<f64>> = (0..buttons.length())
+            .map(|i| {
+                buttons.item(i).and_then(|el| {
+                    let el = el.unchecked_into::<web_sys::HtmlElement>();
+                    let row = el.get_attribute("data-row")?.parse::<usize>().ok()?;
+                    children
+                        .item(row as u32)
+                        .map(|c| c.unchecked_into::<web_sys::HtmlElement>().offset_top() as f64)
+                })
+            })
+            .collect();
+        for (i, top) in tops.into_iter().enumerate() {
+            let Some(top) = top else { continue };
+            if let Some(el) = buttons.item(i as u32) {
+                let el = el.unchecked_into::<web_sys::HtmlElement>();
+                let _ = el.style().set_property("top", &format!("{top}px"));
+            }
+        }
+        // The sizer keeps the layer's scroll range at the document's full painted
+        // height, which the wrapped rows measure rather than multiply out.
+        if let Some(el) = layer.last_element_child() {
+            let el = el.unchecked_into::<web_sys::HtmlElement>();
+            let _ = el.style().set_property("height", &format!("{}px", lines.scroll_height()));
+        }
     }
 
     /// The row window for the textarea's current scroll position, or `None` while the
@@ -619,6 +691,30 @@ impl EditorController {
         (root_w, root_h, content_w)
     }
 
+    /// Toggles wrap mode: the root carries the `ce-wrap` class (the CSS flips the
+    /// textarea and the painted lines to wrapping at the editor's width), the windowed
+    /// paint stands down — its row math assumes a fixed row height — and the overlay
+    /// repaints at the new mode. A no-op while the mode stands.
+    pub fn set_wrap(&self, wrap: bool) {
+        {
+            let mut state = self.state.lock().unwrap();
+            if state.wrap == wrap {
+                return;
+            }
+            state.wrap = wrap;
+            state.window = None;
+            state.windowed = false;
+        }
+        if let Some(root) = self.root_ref.get_untracked() {
+            if wrap {
+                let _ = root.class_list().add_1("ce-wrap");
+            } else {
+                let _ = root.class_list().remove_1("ce-wrap");
+            }
+        }
+        self.paint(true);
+    }
+
     /// Re-applies the overlay geometry after the container was resized (a panel drag, a
     /// tab switch, a window resize): the fold layer's sizer follows the textarea's
     /// content width, and the layers re-align and re-sync with the textarea. A windowed
@@ -627,13 +723,14 @@ impl EditorController {
     /// editor's box costs nothing here.
     pub fn relayout(&self) {
         let metrics = self.layout_metrics();
-        let windowed = {
+        // A wrapped overlay repaints too: the resize moves the width its lines wrap at.
+        let repaint = {
             let mut state = self.state.lock().unwrap();
             if state.last_relayout == metrics {
                 return;
             }
             state.last_relayout = metrics;
-            state.windowed
+            state.windowed || state.wrap
         };
         if let (Some(layer), Some(textarea)) =
             (self.fold_layer_ref.get_untracked(), self.textarea_ref.get_untracked())
@@ -643,7 +740,7 @@ impl EditorController {
                 .style()
                 .set_property("--ce-fold-w", &format!("{}px", textarea.scroll_width()));
         }
-        if windowed {
+        if repaint {
             self.paint(true);
         } else {
             self.sync_scroll();
@@ -768,15 +865,40 @@ impl EditorController {
             // move fires repaints the overlay's window for the new position, and the
             // repaint below draws the match marks over it.
             if let Some(row) = row {
-                let target = view_window::reveal_row(
-                    textarea.scroll_top() as f64,
-                    self.measure_line_h(),
-                    textarea.client_height() as f64,
-                    row,
-                );
                 let max_top = textarea.scroll_height().max(textarea.client_height())
                     - textarea.client_height();
-                let _ = textarea.set_scroll_top((target as i32).clamp(0, max_top));
+                let wrapped = { self.state.lock().unwrap().wrap };
+                if wrapped {
+                    // The row arithmetic assumes every row stands one `--ce-line-h` tall:
+                    // the matched row's measured box reveals it here instead.
+                    let row_box = self.lines_ref.get_untracked().and_then(|lines| {
+                        lines.children().item(row as u32).and_then(|el| {
+                            el.dyn_ref::<web_sys::HtmlElement>()
+                                .map(|el| (el.offset_top() as f64, el.offset_height() as f64))
+                        })
+                    });
+                    if let Some((top, height)) = row_box {
+                        let bottom = top + height;
+                        let scroll_top = textarea.scroll_top() as f64;
+                        let client_h = textarea.client_height() as f64;
+                        let mut target = scroll_top;
+                        if top < scroll_top {
+                            target = top;
+                        }
+                        if bottom > scroll_top + client_h {
+                            target = bottom - client_h;
+                        }
+                        let _ = textarea.set_scroll_top((target as i32).clamp(0, max_top));
+                    }
+                } else {
+                    let target = view_window::reveal_row(
+                        textarea.scroll_top() as f64,
+                        self.measure_line_h(),
+                        textarea.client_height() as f64,
+                        row,
+                    );
+                    let _ = textarea.set_scroll_top((target as i32).clamp(0, max_top));
+                }
             }
         }
         self.render();

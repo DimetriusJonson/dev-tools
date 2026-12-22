@@ -12,6 +12,8 @@ use web_sys::wasm_bindgen::JsValue;
 use web_sys::wasm_bindgen::prelude::Closure;
 use web_sys::{ClipboardEvent, Element, KeyboardEvent, MouseEvent};
 
+use crate::common::local_store::{get_local_store_value, set_local_store_value};
+use crate::components::ui::icon_button::{IconButton, IconButtonColor};
 use crate::i18n::*;
 
 use super::controller::{EditorController, EditorState};
@@ -50,6 +52,12 @@ pub fn CodeEditor(
     /// render, so there is nothing to initialise.
     #[prop(optional)]
     init_on_mount: bool,
+    /// The wrap mode lives in the panel header: the caller owns the signal and flips it
+    /// with a [`WrapToggle`] button. The stored flag restores the mode on the next
+    /// mount, per editor. Without the prop the editor carries no toggle and stays
+    /// unwrapped (the compare page).
+    #[prop(optional)]
+    wrap: Option<RwSignal<bool>>,
 ) -> impl IntoView {
     let _ = init_on_mount;
     let i18n = use_i18n();
@@ -78,6 +86,37 @@ pub fn CodeEditor(
     let pending_value: RwSignal<Option<String>> = RwSignal::new(None);
     // `(active, total)` of the search, `(0, 0)` when nothing matches.
     let (search_count, set_search_count) = signal((0usize, 0usize));
+
+    // Wrap mode: the header's toggle flips the controller's wrap mode and the stored
+    // flag restores it on the next mount, per editor. The mode reaches the DOM through
+    // an effect that tracks the root: its first run before the mount parks the mode in
+    // the state, and the re-run once the root exists carries the class and the repaint.
+    if let Some(wrap) = wrap {
+        let wrap_key = format!("code_editor_wrap_{element_id}");
+        {
+            let controller = controller.clone();
+            Effect::new(move || {
+                if root_ref.get().is_some() {
+                    controller.set_wrap(wrap.get());
+                }
+            });
+        }
+        {
+            let controller = controller.clone();
+            let wrap_key = wrap_key.clone();
+            Effect::watch(
+                move || wrap.get(),
+                move |on, _, _| {
+                    controller.set_wrap(*on);
+                    set_local_store_value(&wrap_key, if *on { "1" } else { "0" });
+                },
+                false,
+            );
+        }
+        if get_local_store_value(&wrap_key, "0".to_owned()) == "1" {
+            wrap.set(true);
+        }
+    }
 
     let placeholder_memo = Memo::new(move |_| match &placeholder {
         Some(placeholder) => placeholder(),
@@ -631,5 +670,31 @@ pub fn CodeEditor(
                 </div>
             </Show>
         </div>
+    }
+}
+
+/// The panel-header toggle of the editor's wrap mode: the caller owns the signal
+/// ([`CodeEditor`] persists it per editor) and this button flips it. The accent tint
+/// marks the on state, `aria-pressed` reports it.
+#[component]
+pub fn WrapToggle(wrap: RwSignal<bool>) -> impl IntoView {
+    let i18n = use_i18n();
+    view! {
+        <IconButton
+            label=move || t_string!(i18n, code_editor_wrap_label).to_owned()
+            color=Signal::derive(move || {
+                if wrap.get() { IconButtonColor::Accent } else { IconButtonColor::Plain }
+            })
+            pressed=Signal::derive(move || wrap.get())
+            on_click=Callback::new(move |_| wrap.update(|w| *w = !*w))
+        >
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+            >
+                <path d="M3 6h18"></path>
+                <path d="M3 12h15a3 3 0 1 1 0 6h-4"></path>
+                <polyline points="16 15 13 18 16 21"></polyline>
+            </svg>
+        </IconButton>
     }
 }

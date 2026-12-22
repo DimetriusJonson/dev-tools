@@ -215,7 +215,9 @@ pub fn render_fold_layer(
     for button in buttons {
         let label = if button.collapsed { expand_label } else { collapse_label };
         let glyph = if button.collapsed { '▸' } else { '▾' };
-        out.push_str("<button type=\"button\" class=\"ce-fold-btn\" data-start=\"");
+        out.push_str("<button type=\"button\" class=\"ce-fold-btn\" data-row=\"");
+        out.push_str(&button.row.to_string());
+        out.push_str("\" data-start=\"");
         out.push_str(&button.start.to_string());
         out.push_str("\" style=\"top: calc(var(--ce-line-h) * ");
         out.push_str(&button.row.to_string());

@@ -13,7 +13,7 @@ use crate::components::ui::button::{
     Button, ButtonColor, ButtonHeight, ButtonTextSize, ButtonWidth,
 };
 use crate::components::ui::button_world::ButtonWorld;
-use crate::components::ui::code_editor::CodeEditor;
+use crate::components::ui::code_editor::{CodeEditor, WrapToggle};
 use crate::components::ui::icon_button::{IconButton, IconButtonColor};
 use crate::components::ui::select_input::SelectInput;
 use crate::domain::wsdl::context::WsdlContext;
@@ -212,6 +212,8 @@ pub fn WsdlRequestPanel(
     let tab_raw_ref = NodeRef::<Div>::new();
     let (xml_lang, _) = signal("xml".to_owned());
     let (raw_text, set_raw_text) = signal(String::new());
+    let xml_wrap = RwSignal::new(false);
+    let raw_wrap = RwSignal::new(false);
 
     let raw_request = Memo::new(move |_| {
         let detail = wsdl.detail.get();
@@ -304,6 +306,8 @@ pub fn WsdlRequestPanel(
             <div class="flex min-h-0 flex-1 flex-col">
                 <div node_ref=tab_xml_ref class="flex min-h-0 flex-1 flex-col w-full">
                     <div class="flex shrink-0 items-center justify-end gap-1 border-b border-line px-2 py-1.5">
+                        <WrapToggle wrap=xml_wrap />
+
                         {icon_button(
                             move || t_string!(i18n, rest_client_req_body_format_title).to_owned(),
                             move || wsdl.xml_body.get().is_empty(),
@@ -329,6 +333,7 @@ pub fn WsdlRequestPanel(
                             placeholder=Box::new(move || -> String {
                                 t_string!(i18n, wsdl_body_placeholder).to_owned()
                             })
+                            wrap=xml_wrap
                         />
                     </div>
                 </div>
@@ -366,6 +371,8 @@ pub fn WsdlRequestPanel(
 
                 <div node_ref=tab_raw_ref class="flex min-h-0 flex-1 flex-col gap-2 w-full">
                     <div class="flex shrink-0 items-center gap-1 border-b border-line px-2 py-1.5">
+                        <WrapToggle wrap=raw_wrap />
+
                         {icon_button(
                             move || t_string!(i18n, copy_to_clipboard_btn_label).to_owned(),
                             move || raw_text.get().is_empty(),
@@ -384,6 +391,7 @@ pub fn WsdlRequestPanel(
                             set_value=set_raw_text
                             lang=raw_lang
                             read_only=true
+                            wrap=raw_wrap
                         />
                     </div>
                 </div>
@@ -425,6 +433,8 @@ pub fn WsdlResponsePanel(
     // The editable mirror of the received bytes: `Format` and `Unescape` rewrite only what
     // this tab shows, so the stored body and the `Raw` dump keep the exchange as it arrived.
     let (display_body, set_display_body) = signal(String::new());
+    let xml_wrap = RwSignal::new(false);
+    let raw_wrap = RwSignal::new(false);
 
     // A SOAP answer is markup; whatever else the endpoint returned is read as plain text.
     let (res_lang, set_res_lang) = signal("xml".to_owned());
@@ -579,6 +589,8 @@ pub fn WsdlResponsePanel(
                         </Show>
 
                         <div class="ml-auto flex items-center gap-1">
+                            <WrapToggle wrap=xml_wrap />
+
                             <IconButton
                                 label=move || t_string!(i18n, rest_client_result_format_title).to_owned()
                                 color=Signal::derive(move || if auto_format.get() {
@@ -640,6 +652,7 @@ pub fn WsdlResponsePanel(
                             set_value=set_display_body
                             lang=res_lang
                             read_only=true
+                            wrap=xml_wrap
                         />
                     </div>
                 </div>
@@ -667,6 +680,8 @@ pub fn WsdlResponsePanel(
 
                 <div node_ref=tab_raw_ref class="flex min-h-0 flex-1 flex-col w-full">
                     <div class="flex shrink-0 items-center gap-1 border-b border-line px-2 py-1.5">
+                        <WrapToggle wrap=raw_wrap />
+
                         <Show when=move || can_format()>
                             {icon_button(
                                 move || t_string!(i18n, rest_client_result_format_title).to_owned(),
@@ -692,6 +707,7 @@ pub fn WsdlResponsePanel(
                             set_value=set_raw_text
                             lang=raw_lang
                             read_only=true
+                            wrap=raw_wrap
                         />
                     </div>
                 </div>

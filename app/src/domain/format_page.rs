@@ -16,7 +16,7 @@ use crate::components::layout::drag_splitter::DragSplitter;
 use crate::components::layout::message_banner::{Messages, show_error, show_info};
 use crate::components::ui::button::{Button, ButtonHeight, ButtonLabel, ButtonWidth};
 use crate::components::ui::checkbox_with_label::CheckboxWithLabel;
-use crate::components::ui::code_editor::CodeEditor;
+use crate::components::ui::code_editor::{CodeEditor, WrapToggle};
 use crate::components::ui::file_input::FileInput;
 use crate::components::ui::icon_button::{IconButton, IconButtonColor, IconButtonSize};
 use crate::components::ui::select_input::{SelectInput, SelectTextSize};
@@ -81,6 +81,7 @@ pub fn FormatPage(
     let code_lang = RwSignal::new(lang.to_owned());
     let (src, set_src) = signal("".to_owned());
     let (dst, set_dst) = signal("".to_owned());
+    let dst_wrap = RwSignal::new(false);
     let (ident, set_ident) =
         signal(get_local_store_value(&build_store_key(name, "ident"), "4".to_owned()));
     let (in_progress, set_in_progress) = signal(InProgressType::None);
@@ -375,6 +376,8 @@ pub fn FormatPage(
             <div node_ref=right_panel_ref class="flex min-h-0 flex-col h-[35dvh] md:h-full">
                 <section class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-line bg-surface shadow-panel">
                     <div class="flex h-11 shrink-0 items-center justify-end gap-1.5 px-3">
+                        <WrapToggle wrap=dst_wrap />
+
                         <IconButton
                             label=move || t_string!(i18n, share_file_btn_label).to_owned()
                             disabled=move || dst.read().is_empty()
@@ -416,6 +419,7 @@ pub fn FormatPage(
                             value=dst
                             set_value=set_dst
                             read_only=true
+                            wrap=dst_wrap
                         />
                     </div>
                 </section>
