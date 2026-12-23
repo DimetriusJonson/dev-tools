@@ -87,7 +87,6 @@ pub async fn build_app_router(
         .route("/format_json", post(format_json_handler))
         .route("/share_local_file_upload", post(share_local_file_upload))
         .route("/share_file_upload", post(share_file_upload))
-        .layer(DefaultBodyLimit::disable())
         .route("/share_file_download", get(share_file_download))
         .route("/share_file_info", get(share_file_info))
         .route("/share_file_custom_servers", get(share_file_custom_servers_handler))
@@ -102,6 +101,11 @@ pub async fn build_app_router(
 
     let app = app_routes
         .fallback(file_and_error_handler)
+        // Applied after every route (and the fallback) is registered: `Router::layer`
+        // only wraps routes that exist at the call site, so a layer placed mid-chain
+        // would silently skip later routes. Kept inside the proxy middleware below,
+        // which reads request bodies itself with an explicit unlimited size.
+        .layer(DefaultBodyLimit::disable())
         .layer(CompressionLayer::new().gzip(true))
         .layer(TraceLayer::new_for_http())
         .layer(middleware::from_fn_with_state(

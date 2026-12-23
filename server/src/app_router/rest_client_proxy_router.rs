@@ -77,7 +77,9 @@ pub async fn rest_client_proxy_middleware(
     }
 
     let mut response = next.run(req).await;
-    response.headers_mut().insert(
+    // `append`, not `insert`: the response may carry its own Set-Cookie headers from
+    // the inner handler, and clearing the preview cookie must not wipe those out.
+    response.headers_mut().append(
         header::SET_COOKIE,
         HeaderValue::from_str(&format!("{}=''; max-age=0; path=/", RC_BASE_URL_COOKIE_NAME))
             .expect("Cant create header value"),
@@ -326,7 +328,9 @@ fn replace_cookies_domain(headers: &mut HeaderMap) {
     for cookie in set_cookies {
         let mut new_cookie = cookie.clone();
         if new_cookie.domain().is_some() {
-            new_cookie.set_domain("");
+            // Strip the Domain attribute so the browser keeps the cookie host-only for
+            // the preview origin; `set_domain("")` would serialize an empty `Domain=`.
+            new_cookie.unset_domain();
         }
         new_set_cookies.push(new_cookie);
     }

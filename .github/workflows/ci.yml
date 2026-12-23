@@ -42,6 +42,7 @@ jobs:
         run: |
           cargo test -p model
           cargo test -p app --lib
+          cargo test -p server --lib
 
       - name: Validate the localized release notes
         run: |

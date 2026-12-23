@@ -142,15 +142,19 @@ fn convert_absolute_url(src_url: &str, base_url: &str) -> Option<String> {
         }
 
         if let Ok(mut url) = Url::parse(&src_url) {
-            url.set_scheme(base_url.scheme())
-                .unwrap_or_else(|_| panic!("Cant set url scheme {}", base_url.scheme()));
-            url.set_host(Some(base_url.host_str().unwrap_or_default())).unwrap_or_else(|_| {
-                panic!("Cant set url host {} ", base_url.host_str().unwrap_or_default())
-            });
-            url.set_port(base_url.port())
-                .unwrap_or_else(|_| panic!("Cant set url port {:?}", base_url.port()));
-            url.query_pairs_mut().append_pair(RC_SRC_URL_PARAM_NAME, &src_url);
-            return Some(url.to_string());
+            // Rewriting can fail when the referer carries no usable host (a scheme
+            // that cannot be a base, like `mailto:`, makes `host_str()` None, and
+            // `set_host` rejects an empty host for http(s)); the link is then left
+            // unconverted instead of panicking the whole preview.
+            let host = base_url.host_str();
+            if url.set_scheme(base_url.scheme()).is_ok()
+                && host.is_some()
+                && url.set_host(host).is_ok()
+                && url.set_port(base_url.port()).is_ok()
+            {
+                url.query_pairs_mut().append_pair(RC_SRC_URL_PARAM_NAME, &src_url);
+                return Some(url.to_string());
+            }
         }
     }
 
@@ -165,4 +169,36 @@ fn is_special_url(url: &str) -> bool {
         || url.starts_with("mailto:")
         || url.starts_with("tel:")
         || url.starts_with('#')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn absolute_url_is_rewritten_to_the_proxy() {
+        let converted =
+            convert_absolute_url("http://example.com/a.css", "http://127.0.0.1:3005/rest_client")
+                .unwrap();
+        assert!(converted.starts_with("http://127.0.0.1:3005/"));
+        assert!(converted.contains(&format!(
+            "{RC_SRC_URL_PARAM_NAME}=http%3A%2F%2Fexample.com%2Fa.css"
+        )));
+    }
+
+    #[test]
+    fn protocol_relative_url_gets_the_referer_scheme() {
+        let converted =
+            convert_absolute_url("//example.com/a.css", "https://127.0.0.1:3005/x").unwrap();
+        assert!(converted.starts_with("https://127.0.0.1:3005/"));
+    }
+
+    #[test]
+    fn referer_without_a_host_leaves_the_link_unconverted() {
+        // The old code panicked here: `host_str()` is None for a scheme that cannot
+        // be a base, and `set_host(Some(""))` rejects an empty host for http(s).
+        let convert =
+            convert_absolute_url("http://example.com/a.css", "mailto:someone@example.com");
+        assert_eq!(convert.as_deref(), Some("http://example.com/a.css"));
+    }
 }

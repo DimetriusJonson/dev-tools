@@ -79,13 +79,18 @@ impl JsonFormatter {
             }
         }
 
-        // trailing newline
-        formatted_bytes.push(b'\n');
-
         let chunk = Bytes::copy_from_slice(&formatted_bytes);
-        formatted_bytes.clear();
-
         chunk
+    }
+
+    /// The trailing newline that terminates a formatted document.
+    ///
+    /// `format_bytes` deliberately does not emit this itself: when the input arrives in
+    /// several chunks (a streamed request body), a newline appended per chunk would land
+    /// in the middle of the document — and inside string literals — corrupting the JSON.
+    /// The caller appends `finish()` exactly once, after the final chunk.
+    pub fn finish() -> Bytes {
+        Bytes::from_static(b"\n")
     }
 
     fn write_ident(write_buffer: &mut Vec<u8>, level: usize, ident: usize) {
@@ -101,7 +106,19 @@ mod tests {
 
     fn format(input: &str, ident: usize) -> String {
         let mut formatter = JsonFormatter::new(ident);
-        String::from_utf8(formatter.format_bytes(Bytes::from(input.to_owned())).to_vec()).unwrap()
+        let mut bytes = formatter.format_bytes(Bytes::from(input.to_owned())).to_vec();
+        bytes.extend_from_slice(&JsonFormatter::finish());
+        String::from_utf8(bytes).unwrap()
+    }
+
+    fn format_chunked(chunks: &[&str], ident: usize) -> String {
+        let mut formatter = JsonFormatter::new(ident);
+        let mut bytes = Vec::new();
+        for chunk in chunks {
+            bytes.extend_from_slice(&formatter.format_bytes(Bytes::copy_from_slice(chunk.as_bytes())));
+        }
+        bytes.extend_from_slice(&JsonFormatter::finish());
+        String::from_utf8(bytes).unwrap()
     }
 
     #[test]
@@ -140,5 +157,41 @@ mod tests {
         assert_eq!(format("42", 2), "42\n");
         assert_eq!(format("\"plain\"", 2), "\"plain\"\n");
         assert_eq!(format("true", 2), "true\n");
+    }
+
+    #[test]
+    fn chunked_input_matches_single_chunk() {
+        // A document that arrives in several chunks must format identically to the same
+        // document arriving in one chunk.
+        let input = r#"{"a":1,"b":[1,2],"c":{"d":"e,f"}}"#;
+        let one_shot = format(input, 2);
+
+        // Split into two chunks at every possible boundary.
+        for split in 1..input.len() {
+            let chunked = format_chunked(&[&input[..split], &input[split..]], 2);
+            assert_eq!(chunked, one_shot, "chunked output differs at split {split}");
+        }
+
+        // Split into structural chunks.
+        let chunks = ["{", "\"a\"", ":", "1", ",", "\"b\"", ":", "[", "1", ",", "2", "]", ",", "\"c\"", ":", "{", "\"d\"", ":", "\"e,f\"", "}", "}"];
+        assert_eq!(format_chunked(&chunks, 2), one_shot);
+    }
+
+    #[test]
+    fn string_literal_spanning_chunk_boundary_stays_intact() {
+        // A newline emitted per chunk would land inside the string literal and corrupt
+        // the JSON.
+        let formatted = format_chunked(&["{\"s\":\"he", "llo wor", "ld\"}"], 2);
+        assert_eq!(formatted, "{\n  \"s\": \"hello world\"\n}\n");
+        let parsed: serde_json::Value = serde_json::from_str(&formatted).unwrap();
+        assert_eq!(parsed["s"], "hello world");
+    }
+
+    #[test]
+    fn escape_state_survives_chunk_boundary() {
+        // The backslash-escape state must carry over: `\"` split across chunks.
+        let formatted = format_chunked(&["{\"k\":\"a\\", "\"b\"}"], 2);
+        let parsed: serde_json::Value = serde_json::from_str(&formatted).unwrap();
+        assert_eq!(parsed["k"], "a\"b");
     }
 }

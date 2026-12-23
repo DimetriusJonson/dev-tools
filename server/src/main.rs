@@ -14,7 +14,11 @@ use tracing::info;
 #[command(version = env!("CARGO_PKG_VERSION"))]
 #[command(about = "WebDev Useful Tools Server", long_about = None)]
 struct Cli {
-    #[arg(long, value_name = "ADDR", help = "Server socket addr. Example \"--ADDR 0.0.0.0:3005\"")]
+    #[arg(
+        long,
+        value_name = "ADDR",
+        help = "Socket address to bind. Example: 0.0.0.0:3005"
+    )]
     addr: Option<String>,
     #[arg(long, value_name = "DATABASE_URL", help = "Postgres connection url")]
     database_url: Option<String>,
@@ -59,7 +63,9 @@ async fn main() -> anyhow::Result<()> {
     };
 
     let rc_max_content_length = match std::env::var("RC_MAX_CONTENT_LENGTH") {
-        Ok(s) => s.parse()?,
+        Ok(s) => s.parse().map_err(|e| {
+            anyhow::anyhow!("Invalid RC_MAX_CONTENT_LENGTH value '{s}': {e}")
+        })?,
         Err(_) => u64::MAX,
     };
 

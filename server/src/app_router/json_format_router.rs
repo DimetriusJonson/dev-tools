@@ -25,22 +25,28 @@ pub async fn format_json_handler(request: Request) -> Result<impl IntoResponse, 
 
 #[cfg(not(target_os = "windows"))]
 async fn process_json_data(body: Body, ident: usize) -> Result<Body, anyhow::Error> {
-    let mut formatter = model::util::json_formatter::JsonFormatter::new(ident);
-    let output_stream =
-        body.into_data_stream().map(move |result| result.map(|data| formatter.format_bytes(data)));
+    use futures_util::stream::once;
+    use model::util::json_formatter::JsonFormatter;
+
+    let mut formatter = JsonFormatter::new(ident);
+    // The formatted chunks keep streaming; the trailing newline is appended exactly
+    // once, after the last chunk — a newline per chunk would land inside string
+    // literals and corrupt the JSON.
+    let output_stream = body
+        .into_data_stream()
+        .map(move |result| result.map(|chunk| formatter.format_bytes(chunk)))
+        .chain(once(async { Ok::<_, axum::Error>(JsonFormatter::finish()) }));
 
     Ok(Body::from_stream(output_stream))
 }
 
 #[cfg(target_os = "windows")]
 async fn process_json_data(body: Body, ident: usize) -> Result<Body, anyhow::Error> {
-    use model::util::json_formatter::JsonFormatter;
-
     let request_body_bytes = axum::body::to_bytes(body, usize::MAX).await?;
 
-    let mut formatter = JsonFormatter::new(ident);
-    let output_stream = tokio_util::io::ReaderStream::new(std::io::Cursor::new(request_body_bytes))
-        .map(move |result| result.map(|data| formatter.format_bytes(data)));
+    let mut formatter = model::util::json_formatter::JsonFormatter::new(ident);
+    let mut formatted = formatter.format_bytes(request_body_bytes).to_vec();
+    formatted.extend_from_slice(&model::util::json_formatter::JsonFormatter::finish());
 
-    Ok(Body::from_stream(output_stream))
+    Ok(Body::from(formatted))
 }
