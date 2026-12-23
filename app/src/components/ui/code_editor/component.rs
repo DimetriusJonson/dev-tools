@@ -287,6 +287,7 @@ pub fn CodeEditor(
     let on_keydown = {
         let navigate = navigate.clone();
         let close_search = close_search.clone();
+        let state = state.clone();
         move |ev: KeyboardEvent| {
             // Ctrl on Linux/Windows, Cmd on macOS: without the meta check the browser
             // would open its own find bar on macOS instead of the editor's. The shortcut
@@ -296,6 +297,37 @@ pub fn CodeEditor(
             if (ev.ctrl_key() || ev.meta_key()) && ev.code() == "KeyF" {
                 ev.prevent_default();
                 open_search.run(());
+            } else if ev.key().as_str() == "Tab" && ev.shift_key() {
+                // Shift+Tab inserts a tab character instead of walking the focus
+                // backwards: the editor is a text surface and owes its user the tab key.
+                // The splice happens on the view (the DOM counts UTF-16 code units, the
+                // string counts bytes), the caret lands after the tab, and the synthetic
+                // `input` runs the same commit funnel a keystroke goes through.
+                if read_only || state.lock().unwrap().composing {
+                    return; // a readonly surface takes no edit; mid-composition the IME stands
+                }
+                ev.prevent_default();
+                let Some(textarea) = textarea_ref.get_untracked() else { return };
+                let val = textarea.value();
+                let units = val.encode_utf16().count();
+                let at = |off: Option<u32>| off.map(|v| (v as usize).min(units)).unwrap_or(units);
+                let (from, to) = (
+                    at(textarea.selection_start().ok().flatten()),
+                    at(textarea.selection_end().ok().flatten()),
+                );
+                let (from, to) = (from.min(to), from.max(to));
+                let next = format!(
+                    "{}\t{}",
+                    &val[..fold::utf16_to_byte(&val, from)],
+                    &val[fold::utf16_to_byte(&val, to)..],
+                );
+                let _ = textarea.set_value(&next);
+                let caret = (from + 1) as u32;
+                let _ = textarea.set_selection_start(Some(caret));
+                let _ = textarea.set_selection_end(Some(caret));
+                if let Ok(input) = web_sys::Event::new("input") {
+                    let _ = textarea.dispatch_event(&input);
+                }
             } else if ev.key().as_str() == "F3" {
                 ev.prevent_default();
                 navigate.run(if ev.shift_key() { -1 } else { 1 });

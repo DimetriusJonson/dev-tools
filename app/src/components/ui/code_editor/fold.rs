@@ -800,7 +800,7 @@ fn utf16_slice(text: &str, from: usize, end: usize) -> &str {
 }
 
 /// The byte offset of the char that starts at UTF-16 offset `target`, clamped to the text.
-fn utf16_to_byte(text: &str, target: usize) -> usize {
+pub(super) fn utf16_to_byte(text: &str, target: usize) -> usize {
     let mut unit = 0usize;
     for (idx, ch) in text.char_indices() {
         if unit >= target {
