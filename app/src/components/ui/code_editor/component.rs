@@ -107,7 +107,13 @@ pub fn CodeEditor(
             Effect::watch(
                 move || wrap.get(),
                 move |on, _, _| {
-                    controller.set_wrap(*on);
+                    // The same guard as the root-tracking effect above: a wrap change
+                    // landing before the mount must not park the mode in the state —
+                    // `set_wrap` would early-return on the re-run and the `ce-wrap` class
+                    // would never land. The stored preference stands either way.
+                    if root_ref.get_untracked().is_some() {
+                        controller.set_wrap(*on);
+                    }
                     set_local_store_value(&wrap_key, if *on { "1" } else { "0" });
                 },
                 false,
@@ -153,7 +159,11 @@ pub fn CodeEditor(
 
             controller.set_text(&doc);
             // A rejected edit left the model untouched, so `set_text` did nothing and the
-            // textarea still holds the broken view: repaint it from the model.
+            // textarea still holds the broken view: repaint it from the model. Setting the
+            // value programmatically drops the selection to the end and reflows the scroll
+            // range, so the caret and the scroll are put back (clamped to the projected
+            // view) — the same restore a fold toggle does — or the rejected edit throws
+            // the caret across the document and the next keystroke lands far from it.
             if let Some(textarea) = textarea_ref.get_untracked() {
                 let projected = {
                     let state = state.lock().unwrap();
@@ -161,7 +171,21 @@ pub fn CodeEditor(
                         .unwrap_or_else(|| state.model.text().to_owned())
                 };
                 if textarea.value() != projected {
+                    let sel = (
+                        textarea.selection_start().ok().flatten().map(|v| v as usize),
+                        textarea.selection_end().ok().flatten().map(|v| v as usize),
+                    );
+                    let scroll_top = textarea.scroll_top();
                     let _ = textarea.set_value(&projected);
+                    let limit = projected.encode_utf16().count();
+                    if let (Some(from), Some(to)) = (sel.0, sel.1) {
+                        let (from, to) = fold::clamp_selection(from, to, limit);
+                        let _ = textarea.set_selection_start(Some(from as u32));
+                        let _ = textarea.set_selection_end(Some(to as u32));
+                    }
+                    let max_top = textarea.scroll_height().max(textarea.client_height())
+                        - textarea.client_height();
+                    textarea.set_scroll_top(scroll_top.clamp(0, max_top));
                 }
             }
             set_value.set(doc);
@@ -358,11 +382,16 @@ pub fn CodeEditor(
         }
     };
 
-    // A cut also removes the selection: the default is cancelled, so the view's selected
-    // range is removed here and the input funnel maps the edited view back to the
-    // document (the same funnel a keystroke goes through).
+    // A cut also removes the selection: the default is cancelled, so the selection is
+    // removed from the *document* here and the `input` event runs the same commit funnel a
+    // keystroke goes through (value signal, search and repaint stay in sync). Splicing the
+    // view instead — what a plain `remove_view_range` does — breaks a cut whose selection
+    // touches a marker line: the marker character leaves the view but the fold's hidden
+    // lines were never in it, so `expand` rejects the broken structure and the whole cut
+    // reverts while the clipboard already carries its text.
     let on_cut = {
         let state = state.clone();
+        let controller = controller.clone();
         move |ev: ClipboardEvent| {
             let Some(textarea) = textarea_ref.get_untracked() else { return };
             let (Some(start), Some(end)) = (
@@ -374,20 +403,25 @@ pub fn CodeEditor(
             if start == end {
                 return;
             }
-            let doc = {
+            let (Some(doc), Some(next)) = ({
                 let state = state.lock().unwrap();
-                fold::selection_text(&state.model, &state.folds, start as usize, end as usize)
-            };
-            let Some(data) = ev.clipboard_data() else { return };
-            let Some(doc) = doc else {
+                (
+                    fold::selection_text(&state.model, &state.folds, start as usize, end as usize),
+                    fold::remove_view_range_doc(
+                        &state.model,
+                        &state.folds,
+                        start as usize,
+                        end as usize,
+                    ),
+                )
+            }) else {
                 // Nothing collapsed: the default cut is already correct.
                 return;
             };
+            let Some(data) = ev.clipboard_data() else { return };
             let _ = data.set_data("text/plain", &doc);
             ev.prevent_default();
-            let value = textarea.value();
-            let next = fold::remove_view_range(&value, start as usize, end as usize);
-            let _ = textarea.set_value(&next);
+            controller.set_text(&next);
             if let Ok(input) = web_sys::Event::new("input") {
                 let _ = textarea.dispatch_event(&input);
             }

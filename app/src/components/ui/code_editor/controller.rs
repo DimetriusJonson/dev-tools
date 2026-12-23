@@ -1115,6 +1115,59 @@ mod tests {
     }
 
     #[test]
+    fn an_edit_above_the_whole_cache_rebuilds_from_the_top() {
+        // The cache covers only two lines and the edit lands on line 0: there is no
+        // state above the edit to restore from, so the rebuild starts with a fresh lexer.
+        let text = "<!-- open\ncomment\nplain\nplain\n";
+        let mut state = EditorState::new(text, "xml", false);
+        state.ensure_line_states(2);
+        assert_eq!(state.line_states.len(), 2);
+
+        let edited = "-->\ncomment\nplain\nplain\n";
+        state.model = TextModel::new(edited);
+        state.invalidate_line_states(text);
+        // The comment closes on line 0 now: every cached state below the edit differs.
+        state.ensure_line_states(usize::MAX);
+        let expected = full_lex_states(edited, "xml");
+        assert_eq!(state.line_states.len(), expected.len());
+        assert_eq!(state.line_states, expected);
+    }
+
+    #[test]
+    fn a_multiline_insertion_above_a_comment_retracks_its_state() {
+        // A two-line insertion above the comment shifts it down; the states from the
+        // insertion point on must be recomputed under the new line numbering.
+        let text = "a\n<!-- open\nstill comment\n";
+        let mut state = EditorState::new(text, "xml", false);
+        state.ensure_line_states(usize::MAX);
+
+        let edited = "a\nnew1\nnew2\n<!-- open\nstill comment\n";
+        state.model = TextModel::new(edited);
+        state.invalidate_line_states(text);
+        state.ensure_line_states(usize::MAX);
+        let expected = full_lex_states(edited, "xml");
+        assert_eq!(state.line_states.len(), expected.len());
+        assert_eq!(state.line_states, expected);
+    }
+
+    #[test]
+    fn an_edit_on_an_empty_old_document_starts_the_cache_from_scratch() {
+        // The document grew from empty: there is no state above the edit to restore,
+        // and the stale single entry is replaced by the new document's lexing.
+        let mut state = EditorState::new("", "xml", false);
+        state.ensure_line_states(usize::MAX);
+        assert_eq!(state.line_states.len(), 1);
+
+        let edited = "<!-- open\ncomment\n";
+        state.model = TextModel::new(edited);
+        state.invalidate_line_states("");
+        state.ensure_line_states(usize::MAX);
+        let expected = full_lex_states(edited, "xml");
+        assert_eq!(state.line_states.len(), expected.len());
+        assert_eq!(state.line_states, expected);
+    }
+
+    #[test]
     fn clearing_the_cache_drops_every_state() {
         let mut state = EditorState::new("<a>\nx\n</a>", "xml", false);
         state.ensure_line_states(usize::MAX);

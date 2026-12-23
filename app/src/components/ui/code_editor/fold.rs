@@ -553,6 +553,12 @@ pub fn remap_selection(
     (doc_to_view(model, after, doc_from), doc_to_view(model, after, doc_to))
 }
 
+/// A selection's two UTF-16 offsets clamped to a text's length; their order stands, so
+/// clamping never inverts a reversed selection.
+pub fn clamp_selection(from: usize, to: usize, len: usize) -> (usize, usize) {
+    (from.min(len), to.min(len))
+}
+
 /// The `start..end` UTF-16 code unit range of `text` removed; offsets clamp to the text's
 /// ends and may be given in either order. A cut cancels the browser's default removal, so
 /// the collapsed view is edited here instead.
@@ -564,6 +570,76 @@ pub fn remove_view_range(text: &str, start: usize, end: usize) -> String {
     out.push_str(&text[..from_byte]);
     out.push_str(&text[to_byte..]);
     out
+}
+
+/// The document text with the view's `start..end` UTF-16 range removed: the range is mapped
+/// through the fold plan, so a selection touching a marker line removes the fold's hidden
+/// lines too — exactly the characters [`selection_text`] puts on the clipboard, which a
+/// plain view splice ([`remove_view_range`]) cannot do: the marker character leaves the
+/// view but the hidden lines were never in it, and the commit funnel would reject the
+/// broken marker structure and revert the whole cut. `None` when nothing is collapsed: the
+/// view *is* the document and the browser's default removal is already correct.
+pub fn remove_view_range_doc(
+    model: &TextModel,
+    folds: &[Fold],
+    start: usize,
+    end: usize,
+) -> Option<String> {
+    if !any_collapsed(folds) {
+        return None;
+    }
+    let plan = view_plan(folds, model.line_count())?;
+    let (from, to) = (start.min(end), end.max(start));
+    let mut doc_from: Option<usize> = None;
+    let mut doc_to = 0usize;
+    let mut view_off = 0usize; // the UTF-16 offset of the current view row's first char
+    let painted: Vec<ViewLine> =
+        plan.into_iter().filter(|e| !matches!(e, ViewLine::Hidden(_))).collect();
+    let last = painted.len().saturating_sub(1);
+    for (idx, entry) in painted.into_iter().enumerate() {
+        // The row's painted extent and the document offset its trailing break sits at.
+        let (row_end, doc_break) = match entry {
+            ViewLine::Doc(i) => {
+                let width = text_width(model.line_text(i));
+                let lo = from.max(view_off);
+                let hi = to.min(view_off + width);
+                if lo < hi {
+                    let line_start = model.line_start_u16(i);
+                    doc_from.get_or_insert(line_start + (lo - view_off));
+                    doc_to = doc_to.max(line_start + (hi - view_off));
+                }
+                (view_off + width, model.line_end_utf16(i))
+            }
+            ViewLine::Marker(line_start, line_end) => {
+                if from < view_off + 1 && to > view_off {
+                    // The marker stands for the whole fold: the document range of its
+                    // lines, the inner breaks included — the same text the clipboard got.
+                    doc_from.get_or_insert(model.line_start_u16(line_start));
+                    doc_to = doc_to.max(model.line_end_utf16(line_end));
+                }
+                (view_off + 1, model.line_end_utf16(line_end))
+            }
+            ViewLine::Hidden(_) => continue, // hidden content is unreachable in the view
+        };
+        // The break after the row sits at `row_end` in the view; the selection carries it
+        // when it covers that offset (but not past the last painted row), and the
+        // document's break after the row goes with it.
+        if idx < last && row_end >= from && row_end < to {
+            doc_from.get_or_insert(doc_break);
+            doc_to = doc_to.max(doc_break + 1);
+        }
+        view_off = row_end + 1;
+    }
+    let Some(doc_from) = doc_from else {
+        return Some(model.text().to_owned()); // the selection carries no document text
+    };
+    let text = model.text();
+    let from_byte = utf16_to_byte(text, doc_from);
+    let to_byte = utf16_to_byte(text, doc_to);
+    let mut out = String::with_capacity(text.len());
+    out.push_str(&text[..from_byte]);
+    out.push_str(&text[to_byte..]);
+    Some(out)
 }
 
 /// The closing tag of `line`'s fold — `</a>` — or `None` when the line carries no
@@ -1439,6 +1515,17 @@ mod tests {
     }
 
     #[test]
+    fn clamp_selection_bounds_the_offsets_to_the_text() {
+        // Inside the text: the offsets stand.
+        assert_eq!(clamp_selection(2, 5, 10), (2, 5));
+        // Past the end: both ends clamp, the span keeps its shape.
+        assert_eq!(clamp_selection(8, 12, 10), (8, 10));
+        assert_eq!(clamp_selection(0, 99, 3), (0, 3));
+        // A reversed selection keeps its order — clamping never inverts it.
+        assert_eq!(clamp_selection(9, 4, 10), (9, 4));
+    }
+
+    #[test]
     fn selection_text_yields_source_never_markers() {
         let text = "head\n<a>\nmid\n</a>\ntail";
         let model = TextModel::new(text);
@@ -1524,6 +1611,117 @@ mod tests {
         assert_eq!(remove_view_range("a😀x", 0, 1), "😀x");
         // An empty span removes nothing.
         assert_eq!(remove_view_range("abc", 1, 1), "abc");
+    }
+
+    #[test]
+    fn remove_view_range_doc_removes_the_document_span_the_view_selection_carry() {
+        let text = "head\n<a>\nmid\n</a>\ntail";
+        let model = TextModel::new(text);
+        let mut folds = compute(text, "xml");
+        assert_eq!(folds_of(&folds), vec![(1, 3)]);
+
+        // Nothing collapsed: the view is the document and the browser's default removal
+        // is already correct.
+        assert!(remove_view_range_doc(&model, &folds, 0, 10).is_none());
+
+        folds[0].collapsed = true;
+        // View: `head\n\u{E000}\ntail` — the marker sits at view offset 5, `tail` at 7.
+        let view = project(&model, &folds).unwrap();
+        assert_eq!(view, "head\n\u{E000}\ntail");
+
+        // A selection over the marker line alone removes the fold's whole document range
+        // — the very text the clipboard got — and leaves the surrounding breaks standing.
+        let clip = selection_text(&model, &folds, 5, 6).unwrap();
+        assert_eq!(clip, "<a>\nmid\n</a>");
+        let removed = remove_view_range_doc(&model, &folds, 5, 6).unwrap();
+        assert_eq!(removed, "head\n\ntail");
+        assert_eq!(utf16_slice(text, 5, 17), clip); // the cut document span == the clipboard
+
+        // The selection over the marker and its break takes the break with it.
+        assert_eq!(selection_text(&model, &folds, 5, 7).unwrap(), "<a>\nmid\n</a>\n");
+        assert_eq!(remove_view_range_doc(&model, &folds, 5, 7).unwrap(), "head\ntail");
+
+        // A selection spanning from inside `head` across the marker into `tail` removes
+        // one contiguous document range.
+        assert_eq!(remove_view_range_doc(&model, &folds, 2, 9).unwrap(), "heil");
+
+        // Select-all removes the whole document.
+        let view_len = view.encode_utf16().count();
+        assert_eq!(remove_view_range_doc(&model, &folds, 0, view_len).unwrap(), "");
+
+        // A selection inside one line leaves the fold and its hidden lines untouched.
+        assert_eq!(remove_view_range_doc(&model, &folds, 1, 4).unwrap(), "h\n<a>\nmid\n</a>\ntail");
+
+        // Reversed offsets remove the same span.
+        assert_eq!(remove_view_range_doc(&model, &folds, 6, 5).unwrap(), "head\n\ntail");
+    }
+
+    #[test]
+    fn remove_view_range_doc_maps_utf16_units_of_a_wide_line() {
+        let text = "\u{1F600}x\n<g>\ny\n</g>";
+        let model = TextModel::new(text);
+        let mut folds = compute(text, "xml");
+        assert_eq!(folds_of(&folds), vec![(1, 3)]);
+        folds[0].collapsed = true;
+        // The emoji is two UTF-16 units, so the marker row sits at view offset 4 and the
+        // fold's document range starts at 4, past the wide line and its break.
+        assert_eq!(project(&model, &folds).unwrap(), "\u{1F600}x\n\u{E000}");
+        assert_eq!(remove_view_range_doc(&model, &folds, 4, 5).unwrap(), "\u{1F600}x\n");
+        // A cut starting inside the wide pair never splits it: it starts at the next
+        // char boundary, so the pair stands and `x` goes.
+        assert_eq!(remove_view_range_doc(&model, &folds, 1, 3).unwrap(), "\u{1F600}\n<g>\ny\n</g>");
+    }
+
+    #[test]
+    fn a_cut_across_a_marker_survives_the_commit_funnel() {
+        let text = "<a>\nx\n</a>\n<b>\ny\n</b>";
+        let model = TextModel::new(text);
+        let mut folds = compute(text, "xml");
+        assert_eq!(folds_of(&folds), vec![(0, 2), (3, 5)]);
+        folds[0].collapsed = true;
+        folds[1].collapsed = true;
+        // View: two marker rows, `"\u{E000}\n\u{E000}"`.
+        let view = project(&model, &folds).unwrap();
+        assert_eq!(view, "\u{E000}\n\u{E000}");
+
+        // Cut the first marker and the break after it: the clipboard carries the first
+        // fold's source lines, and the document loses them — the second fold stands.
+        let clip = selection_text(&model, &folds, 0, 2).unwrap();
+        assert_eq!(clip, "<a>\nx\n</a>\n");
+        let next = remove_view_range_doc(&model, &folds, 0, 2).unwrap();
+        assert_eq!(next, "<b>\ny\n</b>");
+
+        // The commit funnel accepts the cut: the shifted second fold stays collapsed and
+        // the new model's view expands back to the very document the cut produced. A cut
+        // that spliced the view instead would leave one marker for two collapsed folds,
+        // `expand` would reject it and the whole cut would revert.
+        let next_model = TextModel::new(&next);
+        let next_folds = compute_after_edit(&folds, text, &next, "xml");
+        assert_eq!(folds_of(&next_folds), vec![(0, 2)]);
+        assert!(next_folds[0].collapsed);
+        let next_view = project(&next_model, &next_folds).unwrap_or_else(|| next.clone());
+        assert_eq!(expand(&next_model, &next_folds, &next_view).as_deref(), Some(next.as_str()));
+    }
+
+    #[test]
+    fn first_different_line_finds_the_first_changed_row() {
+        // Identical prefixes: the first differing row is reported.
+        assert_eq!(first_different_line("a\nb\nc", "a\nx\nc"), 1);
+        // Divergence on the zeroth row.
+        assert_eq!(first_different_line("a\nb", "x\nb"), 0);
+        // One document is the other's prefix: the shorter one's length stands, the edit
+        // only grew or shrank the document at its end.
+        assert_eq!(first_different_line("a\nb", "a\nb\nc"), 2);
+        assert_eq!(first_different_line("a\nb\nc", "a\nb"), 2);
+        // Identical documents report the row count.
+        assert_eq!(first_different_line("a\nb", "a\nb"), 2);
+        // A trailing newline makes the split count one row more; the shorter side wins.
+        assert_eq!(first_different_line("a\nb", "a\nb\n"), 2);
+        // Empty documents: the empty side's single (empty) row diverges at 0, or both
+        // empty sides agree on one row.
+        assert_eq!(first_different_line("", "x"), 0);
+        assert_eq!(first_different_line("x", ""), 0);
+        assert_eq!(first_different_line("", ""), 1);
     }
 
     #[test]
@@ -1622,6 +1820,73 @@ mod tests {
         // Closing the element on its start line leaves nothing spanning lines.
         let next = compute_after_edit(&folds, text, "<a></a>\n  x\n</a>", "xml");
         assert!(next.is_empty());
+    }
+
+    #[test]
+    fn a_deleted_line_at_a_fold_boundary_retracks_the_fold() {
+        let text = "head\n<a>\n  x\n</a>\nrest\nend";
+        let mut folds = compute(text, "xml");
+        folds[0].collapsed = true;
+
+        // Deleting the line right after the fold's end keeps the fold and its collapse:
+        // the edit sits below the fold, so its lines stand.
+        let after_end = compute_after_edit(&folds, text, "head\n<a>\n  x\n</a>\nend", "xml");
+        assert_eq!(folds_of(&after_end), vec![(1, 3)]);
+        assert!(after_end[0].collapsed);
+
+        // Deleting the fold's start line destroys the fold — nothing is left to retrack.
+        let at_start = compute_after_edit(&folds, text, "head\n  x\n</a>\nrest\nend", "xml");
+        assert!(at_start.is_empty());
+    }
+
+    #[test]
+    fn an_inserted_line_at_a_fold_boundary_shifts_the_fold() {
+        let text = "head\n<a>\n  x\n</a>\nrest";
+        let mut folds = compute(text, "xml");
+        folds[0].collapsed = true;
+
+        // Inserting right above the fold's start line shifts it down by one; the
+        // recomputed fold on the shifted lines keeps the collapse.
+        let above = compute_after_edit(&folds, text, "head\nnew\n<a>\n  x\n</a>\nrest", "xml");
+        assert_eq!(folds_of(&above), vec![(2, 4)]);
+        assert!(above[0].collapsed);
+
+        // Inserting right below the fold's end line leaves the fold's own lines alone.
+        let below = compute_after_edit(&folds, text, "head\n<a>\n  x\n</a>\nnew\nrest", "xml");
+        assert_eq!(folds_of(&below), vec![(1, 3)]);
+        assert!(below[0].collapsed);
+    }
+
+    #[test]
+    fn consecutive_edits_carry_the_fold_step_by_step() {
+        let text = "head\n<a>\n  x\n</a>\nrest";
+        let mut folds = compute(text, "xml");
+        folds[0].collapsed = true;
+
+        // Two insertions above the fold in a row: each edit retracks the fold from the
+        // state the previous edit left, and the collapse survives both.
+        let edited1 = "head\nup\n<a>\n  x\n</a>\nrest";
+        let folds1 = compute_after_edit(&folds, text, edited1, "xml");
+        assert_eq!(folds_of(&folds1), vec![(2, 4)]);
+        assert!(folds1[0].collapsed);
+
+        let edited2 = "head\nup2\nup\n<a>\n  x\n</a>\nrest";
+        let folds2 = compute_after_edit(&folds1, edited1, edited2, "xml");
+        assert_eq!(folds_of(&folds2), vec![(3, 5)]);
+        assert!(folds2[0].collapsed);
+    }
+
+    #[test]
+    fn adjacent_collapsed_folds_both_shift_over_an_inserted_line() {
+        let text = "<a>\nx\n</a>\n<b>\ny\n</b>";
+        let mut folds = compute(text, "xml");
+        folds[0].collapsed = true;
+        folds[1].collapsed = true;
+
+        // An insertion above both folds shifts each of them; both keep their collapse.
+        let next = compute_after_edit(&folds, text, "up\n<a>\nx\n</a>\n<b>\ny\n</b>", "xml");
+        assert_eq!(folds_of(&next), vec![(1, 3), (4, 6)]);
+        assert!(next[0].collapsed && next[1].collapsed);
     }
 
     #[test]
