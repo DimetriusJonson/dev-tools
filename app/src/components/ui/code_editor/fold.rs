@@ -215,18 +215,24 @@ pub fn marker_offsets(model: &TextModel, plan: &[ViewLine]) -> Vec<(usize, usize
     out
 }
 
-/// The start lines of the marker rows the selection `[from, to)` covers: a marker
-/// row holds exactly one character — the [`FOLD_MARKER`] at the offset
-/// [`marker_offsets`] reports — so a selection covers a marker row when it contains
-/// that offset (the range may be given in either order). The textarea's native
-/// `::selection` highlight reaches only that one char cell; the controller tints the
-/// covered overlay rows like the selection so the row stands out as a whole.
-pub fn covered_starts(markers: &[(usize, usize)], from: usize, to: usize) -> Vec<usize> {
+/// The start lines of the marker rows the selection `[from, to)` covers, paired with
+/// how many character cells the textarea's native highlight reaches on each row: the
+/// marker character's cell always, plus the row's newline cell when the selection runs
+/// past the marker character and covers the newline too (the highlight then spans both
+/// cells of the row's one line). A marker row holds exactly one character — the
+/// [`FOLD_MARKER`] at the offset [`marker_offsets`] reports — so a selection covers a
+/// marker row when it contains that offset (the range may be given in either order).
+/// The textarea's native `::selection` highlight reaches only those cells of the row the
+/// overlay paints wide, so the controller tints the covered overlay rows like the
+/// selection and yields exactly these cells to the native highlight: yielding one too
+/// few stacks the two ambers into a darker patch, one too many leaves a gap where
+/// neither paints.
+pub fn covered_cells(markers: &[(usize, usize)], from: usize, to: usize) -> Vec<(usize, u8)> {
     let (from, to) = (from.min(to), from.max(to));
     markers
         .iter()
         .filter(|&&(_, off)| from <= off && off < to)
-        .map(|&(start, _)| start)
+        .map(|&(start, off)| (start, 1 + u8::from(to > off + 1)))
         .collect()
 }
 
@@ -1408,19 +1414,20 @@ mod tests {
     }
 
     #[test]
-    fn covered_starts_follow_the_selection_range() {
+    fn covered_cells_follow_the_selection_range() {
         let markers = vec![(0, 0usize), (3, 2)];
         // A selection holding a marker character covers its row.
-        assert_eq!(covered_starts(&markers, 0, 1), vec![0]);
-        assert_eq!(covered_starts(&markers, 1, 3), vec![3]);
-        assert_eq!(covered_starts(&markers, 0, 3), vec![0, 3]);
+        assert_eq!(covered_cells(&markers, 0, 1), vec![(0, 1)]);
+        assert_eq!(covered_cells(&markers, 1, 3), vec![(3, 1)]);
         // A selection stopping right before a marker's character does not cover it.
-        assert_eq!(covered_starts(&markers, 0, 2), vec![0]);
+        assert_eq!(covered_cells(&markers, 0, 2), vec![(0, 2)]);
         // A caret covers nothing, in either order.
-        assert!(covered_starts(&markers, 0, 0).is_empty());
-        assert!(covered_starts(&markers, 2, 2).is_empty());
+        assert!(covered_cells(&markers, 0, 0).is_empty());
+        assert!(covered_cells(&markers, 2, 2).is_empty());
         // A range given in either order covers the same rows.
-        assert_eq!(covered_starts(&markers, 3, 1), vec![3]);
+        assert_eq!(covered_cells(&markers, 3, 1), vec![(3, 1)]);
+        // Running past a marker character covers the row's newline cell as well.
+        assert_eq!(covered_cells(&markers, 0, 3), vec![(0, 2), (3, 1)]);
     }
 
     /// The window math counts painted view rows; the textarea's value carries exactly

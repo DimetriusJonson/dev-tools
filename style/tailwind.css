@@ -507,6 +507,31 @@ html[data-theme="dark"] {
   background: rgb(229 160 13 / 0.32);
 }
 
+/* While the textarea holds focus, its native highlight paints the marker cell on top
+   of the tint — two ambers stacked read darker than one, a patch of another colour at
+   the row's start. The tint yields that cell to the native highlight: the marker
+   character advances exactly `1ch` (the monospace width every character shares), so
+   the row reads as one even amber. The last pixel ramps in because the native
+   highlight's own right edge fades over it — a hard stop would leave a white seam
+   where the two meet. When the selection also covers the row's newline cell the
+   highlight reaches two cells: the paint emits `--ce-native: 2` on the row and the
+   gradient yields both. */
+.ce-root:has(> .ce-textarea:focus) .ce-line.ce-sel > .ce-code {
+  background: linear-gradient(
+    to right,
+    transparent 0,
+    transparent calc(var(--ce-native, 1) * 1ch - 1px),
+    rgb(229 160 13 / 0.32) calc(var(--ce-native, 1) * 1ch)
+  );
+}
+
+/* Unfocused, the native highlight is gone with the focus: the tint goes too, or the
+   covered row would stay amber while every other selected row stands clear. On an
+   engine without `:has` both rules stand dropped and the flat tint above rules. */
+.ce-root:not(:has(> .ce-textarea:focus)) .ce-line.ce-sel > .ce-code {
+  background: none;
+}
+
 .ce-line {
   display: flex;
   white-space: pre;

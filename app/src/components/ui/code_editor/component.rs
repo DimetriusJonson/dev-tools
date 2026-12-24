@@ -224,6 +224,9 @@ pub fn CodeEditor(
     // the controller tints the covered rows and repaints only when the covered marker
     // rows moved. `select` reports the selections; `mouseup` and `keyup` catch the
     // caret moves (a click deselecting a covered row) some browsers miss on `select`.
+    // The document-level `selectionchange` below is what keeps the tint live during a
+    // drag — `select` only lands once the selection settles (mouseup) in Chromium and
+    // WebKit, so without it the tint appears when the button releases, late.
     let on_select = {
         let controller = controller.clone();
         move |_ev: web_sys::Event| controller.paint_selection()
@@ -712,6 +715,40 @@ pub fn CodeEditor(
                         .remove_event_listener_with_callback("resize", cb.as_ref().unchecked_ref());
                 });
             }
+        });
+    }
+
+    // The drag-time selection repaint: the document's `selectionchange` fires on every
+    // selection step — including mid-drag, where the textarea's `select` event stands
+    // silent until the button releases — so the covered-row tint follows the pointer.
+    // The repaint stands down cheaply when the selection did not move the covered rows,
+    // and selections made outside this editor leave its own range untouched. Installed
+    // once (the effect reads nothing reactive) and released through `on_cleanup`.
+    {
+        let controller = controller.clone();
+        Effect::new(move || {
+            let Some(document) = web_sys::window().and_then(|window| window.document()) else {
+                return;
+            };
+            let cb: Closure<dyn Fn()> = {
+                let controller = controller.clone();
+                Closure::new(move || controller.paint_selection())
+            };
+            if document
+                .add_event_listener_with_callback("selectionchange", cb.as_ref().unchecked_ref())
+                .is_err()
+            {
+                return;
+            }
+            let held = SingleThread((document, cb));
+            on_cleanup(move || {
+                let held = held;
+                let (document, cb) = held.0;
+                let _ = document.remove_event_listener_with_callback(
+                    "selectionchange",
+                    cb.as_ref().unchecked_ref(),
+                );
+            });
         });
     }
 
