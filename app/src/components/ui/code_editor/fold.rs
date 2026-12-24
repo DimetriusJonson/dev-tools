@@ -215,24 +215,18 @@ pub fn marker_offsets(model: &TextModel, plan: &[ViewLine]) -> Vec<(usize, usize
     out
 }
 
-/// The start lines of the marker rows the selection `[from, to)` covers, paired with
-/// how many character cells the textarea's native highlight reaches on each row: the
-/// marker character's cell always, plus the row's newline cell when the selection runs
-/// past the marker character and covers the newline too (the highlight then spans both
-/// cells of the row's one line). A marker row holds exactly one character — the
-/// [`FOLD_MARKER`] at the offset [`marker_offsets`] reports — so a selection covers a
-/// marker row when it contains that offset (the range may be given in either order).
-/// The textarea's native `::selection` highlight reaches only those cells of the row the
-/// overlay paints wide, so the controller tints the covered overlay rows like the
-/// selection and yields exactly these cells to the native highlight: yielding one too
-/// few stacks the two ambers into a darker patch, one too many leaves a gap where
-/// neither paints.
-pub fn covered_cells(markers: &[(usize, usize)], from: usize, to: usize) -> Vec<(usize, u8)> {
+/// The start lines of the marker rows the selection `[from, to)` covers. A marker row
+/// holds exactly one character — the [`FOLD_MARKER`] at the offset [`marker_offsets`]
+/// reports — so a selection covers a marker row when it contains that offset (the range
+/// may be given in either order). The overlay paints a marker row wide (start line,
+/// ellipsis, closing tag) while the textarea holds one character of it, so the overlay
+/// tints the covered rows like the selection instead.
+pub fn covered_starts(markers: &[(usize, usize)], from: usize, to: usize) -> Vec<usize> {
     let (from, to) = (from.min(to), from.max(to));
     markers
         .iter()
         .filter(|&&(_, off)| from <= off && off < to)
-        .map(|&(start, off)| (start, 1 + u8::from(to > off + 1)))
+        .map(|&(start, _)| start)
         .collect()
 }
 
@@ -504,13 +498,20 @@ fn fold_span(model: &TextModel, start: usize, end: usize) -> usize {
 /// fold's last line ends with (or onto the document's end for a fold closing it). With
 /// nothing collapsed the view *is* the document and the offset maps to itself.
 pub fn view_to_doc(model: &TextModel, folds: &[Fold], view_offset: usize) -> usize {
-    let Some(plan) = view_plan(folds, model.line_count()) else {
-        return view_offset;
-    };
-    let last = model.text().encode_utf16().count();
+    match view_plan(folds, model.line_count()) {
+        Some(plan) => view_to_doc_in_plan(model, &plan, view_offset),
+        None => view_offset,
+    }
+}
+
+/// [`view_to_doc`] that walks a pre-built view plan ([`view_plan`]) instead of rebuilding
+/// one: the controller's selection funnel runs on every selection event, and there the
+/// plan is cached — the mapping must not pay for the plan's O(rows) rebuild per event.
+pub fn view_to_doc_in_plan(model: &TextModel, plan: &[ViewLine], view_offset: usize) -> usize {
+    let last = model.len_utf16();
     let mut doc = 0usize; // the document UTF-16 offset of the current line's first char
     let mut view = 0usize; // the view UTF-16 offset of the current painted row's first char
-    for entry in &plan {
+    for entry in plan {
         match entry {
             ViewLine::Doc(i) => {
                 let width = text_width(model.line_text(*i));
@@ -1414,20 +1415,20 @@ mod tests {
     }
 
     #[test]
-    fn covered_cells_follow_the_selection_range() {
+    fn covered_starts_follow_the_selection_range() {
         let markers = vec![(0, 0usize), (3, 2)];
         // A selection holding a marker character covers its row.
-        assert_eq!(covered_cells(&markers, 0, 1), vec![(0, 1)]);
-        assert_eq!(covered_cells(&markers, 1, 3), vec![(3, 1)]);
+        assert_eq!(covered_starts(&markers, 0, 1), vec![0]);
+        assert_eq!(covered_starts(&markers, 1, 3), vec![3]);
         // A selection stopping right before a marker's character does not cover it.
-        assert_eq!(covered_cells(&markers, 0, 2), vec![(0, 2)]);
+        assert_eq!(covered_starts(&markers, 0, 2), vec![0]);
         // A caret covers nothing, in either order.
-        assert!(covered_cells(&markers, 0, 0).is_empty());
-        assert!(covered_cells(&markers, 2, 2).is_empty());
+        assert!(covered_starts(&markers, 0, 0).is_empty());
+        assert!(covered_starts(&markers, 2, 2).is_empty());
         // A range given in either order covers the same rows.
-        assert_eq!(covered_cells(&markers, 3, 1), vec![(3, 1)]);
-        // Running past a marker character covers the row's newline cell as well.
-        assert_eq!(covered_cells(&markers, 0, 3), vec![(0, 2), (3, 1)]);
+        assert_eq!(covered_starts(&markers, 3, 1), vec![3]);
+        // Running past a marker character covers its row too.
+        assert_eq!(covered_starts(&markers, 0, 3), vec![0, 3]);
     }
 
     /// The window math counts painted view rows; the textarea's value carries exactly
@@ -1606,6 +1607,25 @@ mod tests {
         // `a😀` is three code units wide, so the fold starts at document offset 4.
         assert_eq!(view_to_doc(&model, &folds, 2), 2);
         assert_eq!(remap_selection(&model, &open, &folds, 15, 18), (6, 9));
+    }
+
+    #[test]
+    fn the_plan_based_mapping_agrees_with_the_folds_based_one() {
+        let text = "head\n<a>\nmid\n</a>\ntail";
+        let model = TextModel::new(text);
+        let mut folds = compute(text, "xml");
+        folds[0].collapsed = true;
+        let plan = view_plan(&folds, model.line_count()).unwrap();
+        // The view is `head\n<marker>\ntail`: the marker at offset 5, its break at 6.
+        assert_eq!(view_to_doc_in_plan(&model, &plan, 5), 5); // the fold's first line
+        assert_eq!(view_to_doc_in_plan(&model, &plan, 6), 17); // the break after the fold's last line
+        assert_eq!(view_to_doc_in_plan(&model, &plan, 7), 18); // `tail`'s first character
+        for offset in 0..=7 {
+            assert_eq!(
+                view_to_doc_in_plan(&model, &plan, offset),
+                view_to_doc(&model, &folds, offset)
+            );
+        }
     }
 
     #[test]

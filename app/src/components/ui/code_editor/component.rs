@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use web_sys::wasm_bindgen::JsCast;
 use web_sys::wasm_bindgen::JsValue;
 use web_sys::wasm_bindgen::prelude::Closure;
-use web_sys::{ClipboardEvent, Element, KeyboardEvent, MouseEvent};
+use web_sys::{ClipboardEvent, Element, FocusEvent, KeyboardEvent, MouseEvent};
 
 use crate::common::local_store::{get_local_store_value, set_local_store_value};
 use crate::components::ui::icon_button::{IconButton, IconButtonColor};
@@ -218,18 +218,29 @@ pub fn CodeEditor(
         move |_ev| controller.paint_window()
     };
 
-    // The selection repaint: the textarea's native `::selection` highlight covers the
-    // selected characters, but a collapsed fold's marker row is one character in the
-    // textarea while the overlay paints it wide (start line, ellipsis, closing tag) —
-    // the controller tints the covered rows and repaints only when the covered marker
-    // rows moved. `select` reports the selections; `mouseup` and `keyup` catch the
-    // caret moves (a click deselecting a covered row) some browsers miss on `select`.
-    // The document-level `selectionchange` below is what keeps the tint live during a
+    // The selection repaint: the textarea's native `::selection` highlight is
+    // suppressed, so the overlay paints the tint of the covered rows itself — a
+    // collapsed fold's marker row is one character in the textarea while the overlay
+    // paints it wide (start line, ellipsis, closing tag). The controller tints the
+    // covered rows and repaints only when the covered marker rows or the focus moved.
+    // `select` reports the selections; `mouseup` and `keyup` catch the caret moves
+    // (a click deselecting a covered row) some browsers miss on `select`. The
+    // document-level `selectionchange` below is what keeps the tint live during a
     // drag — `select` only lands once the selection settles (mouseup) in Chromium and
-    // WebKit, so without it the tint appears when the button releases, late.
+    // WebKit, so without it the tint appears when the button releases, late. `focus`
+    // and `blur` follow the focus: the tint goes with it (out of focus the native
+    // highlight is gone), and neither event fires a `selectionchange`.
     let on_select = {
         let controller = controller.clone();
         move |_ev: web_sys::Event| controller.paint_selection()
+    };
+    let on_focus = {
+        let controller = controller.clone();
+        move |_ev: FocusEvent| controller.paint_selection()
+    };
+    let on_blur = {
+        let controller = controller.clone();
+        move |_ev: FocusEvent| controller.paint_selection()
     };
     let on_mouseup = {
         let controller = controller.clone();
@@ -807,6 +818,8 @@ pub fn CodeEditor(
                 }
                 on:scroll=on_scroll
                 on:select=on_select
+                on:focus=on_focus
+                on:blur=on_blur
                 on:mouseup=on_mouseup
                 on:keyup=on_keyup
                 on:copy=on_copy

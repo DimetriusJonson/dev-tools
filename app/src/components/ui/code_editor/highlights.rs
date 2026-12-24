@@ -191,6 +191,70 @@ pub fn add_match_marks_in(
     }
 }
 
+/// Adds the selection's marks on top of the decoration: the document range the
+/// textarea's selection covers (the controller maps the view selection through the fold
+/// plan first), painted with `class` like the global `::selection` highlight. Lines in
+/// `skip` — the covered marker rows, whose whole-row tint stands in for the marks — get
+/// no marks, so the two tints never stack into a darker amber. Hidden lines are skipped
+/// naturally: the renderer never paints them. Empty, stale or `None` ranges paint nothing.
+pub fn add_selection_marks(
+    model: &super::model::TextModel,
+    range: Option<(usize, usize)>,
+    class: &'static str,
+    skip: &[usize],
+    decor: &mut [LineDecor],
+) {
+    let Some((from, to)) = range.and_then(|(from, to)| model.clamp_range(from, to)) else {
+        return;
+    };
+    let last = model.len_utf16().saturating_sub(1);
+    let first = model.line_at_utf16(from.min(last));
+    let last_line = model.line_at_utf16(to.saturating_sub(1).min(last));
+    for line in first..=last_line {
+        if skip.contains(&line) {
+            continue;
+        }
+        let line_start = model.line_start_u16(line);
+        let mark_from = from.max(line_start) - line_start;
+        let mark_to = to.min(model.line_end_utf16(line)) - line_start;
+        if mark_to > mark_from {
+            decor[line].marks.push((mark_from, mark_to, class));
+        }
+    }
+}
+
+/// [`add_selection_marks`] restricted to a set of document lines: `decor` has one entry
+/// per line of `lines`, in `lines` order (as [`split_highlights_in`] returns), and only
+/// the lines of `lines` the range touches are marked. The windowed paint asks for the
+/// rows its window paints, so the selection's marks resolve through `doc_lines`.
+pub fn add_selection_marks_in(
+    model: &super::model::TextModel,
+    range: Option<(usize, usize)>,
+    class: &'static str,
+    lines: &[usize],
+    skip: &[usize],
+    decor: &mut [LineDecor],
+) {
+    debug_assert_eq!(lines.len(), decor.len());
+    let Some((from, to)) = range.and_then(|(from, to)| model.clamp_range(from, to)) else {
+        return;
+    };
+    let last = model.len_utf16().saturating_sub(1);
+    let first = model.line_at_utf16(from.min(last));
+    let last_line = model.line_at_utf16(to.saturating_sub(1).min(last));
+    for (idx, &line) in lines.iter().enumerate() {
+        if line < first || line > last_line || skip.contains(&line) {
+            continue;
+        }
+        let line_start = model.line_start_u16(line);
+        let mark_from = from.max(line_start) - line_start;
+        let mark_to = to.min(model.line_end_utf16(line)) - line_start;
+        if mark_to > mark_from {
+            decor[idx].marks.push((mark_from, mark_to, class));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -334,6 +398,52 @@ mod tests {
         // A stale match offset after an edit paints nothing.
         let mut decor = vec![LineDecor::default(); 2];
         add_match_marks(&model, &[(90, 95)], 0, &mut decor);
+        assert_eq!(decor, vec![LineDecor::default(); 2]);
+    }
+
+    #[test]
+    fn selection_marks_split_per_line_and_skip_their_lines() {
+        let model = super::super::model::TextModel::new("hello\nworld");
+        let mut decor = split_highlights(&model, &[]);
+        add_selection_marks(&model, Some((4, 9)), "ce-sel-mark", &[], &mut decor);
+        assert_eq!(decor[0].marks, vec![(4, 5, "ce-sel-mark")]);
+        assert_eq!(decor[1].marks, vec![(0, 3, "ce-sel-mark")]);
+
+        // The skip set keeps the tinted rows clear: no mark stacks under the tint.
+        let mut decor = split_highlights(&model, &[]);
+        add_selection_marks(&model, Some((4, 9)), "ce-sel-mark", &[0], &mut decor);
+        assert_eq!(decor[0].marks, Vec::<(usize, usize, &str)>::new());
+        assert_eq!(decor[1].marks, vec![(0, 3, "ce-sel-mark")]);
+
+        // `None`, empty and stale ranges paint nothing.
+        let mut decor = split_highlights(&model, &[]);
+        add_selection_marks(&model, None, "ce-sel-mark", &[], &mut decor);
+        add_selection_marks(&model, Some((2, 2)), "ce-sel-mark", &[], &mut decor);
+        add_selection_marks(&model, Some((50, 99)), "ce-sel-mark", &[], &mut decor);
+        assert_eq!(decor, vec![LineDecor::default(); 2]);
+    }
+
+    #[test]
+    fn selection_marks_in_paint_only_the_lines_and_skip_their_positions() {
+        let model = super::super::model::TextModel::new("one\ntwo\nthree");
+        // `lines` = [1, 0]: entry 0 is line 1, entry 1 is line 0. The range (2, 10)
+        // touches lines 0 and 1 (line 2 is outside `lines`, so nothing resolves to it).
+        let mut decor = vec![LineDecor::default(); 2];
+        add_selection_marks_in(&model, Some((2, 10)), "ce-sel-mark", &[1, 0], &[], &mut decor);
+        // Line 0: mark from max(2, 0) = 2 to min(10, 3) = 3 → (2, 3).
+        // Line 1: mark from max(2, 4) - 4 = 0 to min(10, 7) - 4 = 3 → (0, 3).
+        assert_eq!(decor[0].marks, vec![(0, 3, "ce-sel-mark")]);
+        assert_eq!(decor[1].marks, vec![(2, 3, "ce-sel-mark")]);
+
+        // The skip set keeps the tinted rows clear.
+        let mut decor = vec![LineDecor::default(); 2];
+        add_selection_marks_in(&model, Some((2, 10)), "ce-sel-mark", &[1, 0], &[1], &mut decor);
+        assert_eq!(decor[0].marks, Vec::<(usize, usize, &str)>::new());
+        assert_eq!(decor[1].marks, vec![(2, 3, "ce-sel-mark")]);
+
+        // `None` paints nothing.
+        let mut decor = vec![LineDecor::default(); 2];
+        add_selection_marks_in(&model, None, "ce-sel-mark", &[0, 1], &[], &mut decor);
         assert_eq!(decor, vec![LineDecor::default(); 2]);
     }
 }

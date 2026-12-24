@@ -24,11 +24,6 @@ pub struct LineRender {
     /// reaches only that one char cell of the row the overlay paints wide; the
     /// controller marks the covered rows and the paint tints them like the selection.
     pub sel: bool,
-    /// The character cells the native highlight reaches on a covered row — the marker
-    /// character's, plus the row's newline when the selection runs past it. The tint
-    /// yields exactly these cells to the native highlight (emitted as `--ce-native`);
-    /// meaningless while [`sel`](LineRender::sel) is false.
-    pub sel_native: u8,
 }
 
 /// Renders every overlay line as `<div class="ce-line">…</div>` blocks.
@@ -198,11 +193,6 @@ fn paint_line_with(
         out.push_str(" ce-sel");
     }
     out.push('"');
-    if line_render.sel && line_render.sel_native > 1 {
-        out.push_str(" style=\"--ce-native: ");
-        out.push_str(&line_render.sel_native.to_string());
-        out.push('"');
-    }
     out.push('>');
     out.push_str("<span class=\"ce-gutter\">");
     out.push_str(&(line_idx + 1).to_string());
@@ -358,7 +348,6 @@ pub fn build_line_renders(model: &TextModel, decor: &[LineDecor]) -> Vec<LineRen
             classes: d.line_classes.join(" "),
             marks: decor_marks(model, line_idx, d),
             sel: false,
-            sel_native: 0,
         })
         .collect()
 }
@@ -383,7 +372,6 @@ pub fn build_line_renders_for(
                     classes: d.line_classes.join(" "),
                     marks: decor_marks(model, line, d),
                     sel: false,
-                    sel_native: 0,
                 },
             )
         })
@@ -412,7 +400,7 @@ mod tests {
     use super::*;
 
     fn plain() -> LineRender {
-        LineRender { classes: String::new(), marks: vec![], sel: false, sel_native: 0 }
+        LineRender { classes: String::new(), marks: vec![], sel: false }
     }
 
     #[test]
@@ -511,26 +499,6 @@ mod tests {
     }
 
     #[test]
-    fn a_covered_row_yields_the_newline_cell_to_the_native_highlight() {
-        let text = "<root>\n  hidden\n</root>";
-        let model = TextModel::new(text);
-        let decor: Vec<LineDecor> = vec![LineDecor::default(); model.line_count()];
-        let mut line_renders = build_line_renders(&model, &decor);
-        // The selection runs past the marker character, so the native highlight reaches
-        // the row's newline cell too: the tint yields both cells to it.
-        line_renders[0].sel = true;
-        line_renders[0].sel_native = 2;
-        let plan = vec![
-            fold::ViewLine::Marker(0, 2),
-            fold::ViewLine::Hidden(1),
-            fold::ViewLine::Hidden(2),
-        ];
-        let mut lexer = Lexer::new();
-        let html = render_lines_html(&model, "xml", &mut lexer, &line_renders, Some(&plan));
-        assert!(html.contains("class=\"ce-line ce-sel\" style=\"--ce-native: 2\""));
-    }
-
-    #[test]
     fn an_unselected_row_carries_no_selection_class() {
         let text = "<root>\n  hidden\n</root>";
         let model = TextModel::new(text);
@@ -551,7 +519,7 @@ mod tests {
         let model = TextModel::new("<root>\n  hidden\n</root>");
         let rows = vec![(
             fold::ViewLine::Marker(0, 2),
-            LineRender { classes: String::new(), marks: vec![], sel: true, sel_native: 0 },
+            LineRender { classes: String::new(), marks: vec![], sel: true },
         )];
         let mut lexer = Lexer::new();
         let html = render_window_html(&model, "xml", &mut lexer, &rows, 0.0, 0.0, &[]);
@@ -595,7 +563,6 @@ mod tests {
             classes: "ce-diff-line-added".to_owned(),
             marks: vec![(0, 2, "m1"), (3, 5, "m2")],
             sel: false,
-            sel_native: 0,
         }];
         let html = render_lines_html(&model, "text", &mut lexer, &lines, None);
         assert!(html.contains("class=\"ce-line ce-diff-line-added\""));
@@ -614,7 +581,6 @@ mod tests {
                 classes: String::new(),
                 marks: vec![(1, 4, "m")],
                 sel: false,
-                sel_native: 0,
             }];
         let html = render_lines_html(&model, "json", &mut lexer, &lines, None);
         assert!(html.contains("<span class=\"tok-keyword m\">&quot;a&quot;</span>"));

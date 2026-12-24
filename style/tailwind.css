@@ -35,6 +35,11 @@
   --focus: #d97706;
   --focus-outline: rgb(217 119 6 / 0.35);
 
+  /* The selection highlight's amber — theme-independent, the same in both palettes.
+     The code editor's overlay tint and selection marks mirror it (the textarea's
+     native highlight is suppressed there). */
+  --selection-bg: rgb(229 160 13 / 0.32);
+
   --accent: #d97706;
   --accent-hover: #b45309;
   --accent-text: #ffffff;
@@ -123,6 +128,9 @@ html[data-theme="dark"] {
 
   --focus: #e5a00d;
   --focus-outline: rgb(229 160 13 / 0.35);
+
+  /* Theme-independent: the same amber as the light palette. */
+  --selection-bg: rgb(229 160 13 / 0.32);
 
   --accent: #e5a00d;
   --accent-hover: #ffb71b;
@@ -291,7 +299,7 @@ html[data-theme="dark"] {
   }
 
   ::selection {
-    background: rgb(229 160 13 / 0.32);
+    background: var(--selection-bg);
   }
 
   ::-webkit-scrollbar {
@@ -497,39 +505,35 @@ html[data-theme="dark"] {
   color: var(--text-disabled);
 }
 
-/* The tint for a row the textarea's selection covers: the native `::selection`
-   highlight reaches only the marker character's one cell of a collapsed fold's row,
-   while the overlay paints that row wide (start line, ellipsis, closing tag) — the
-   controller marks the covered rows and the paint tints them like the selection. The
-   gutter stays out, as the native highlight leaves it out. Mirrors the global
+/* The tint the overlay paints for the rows the textarea's selection covers. The
+   native `::selection` highlight of the textarea is suppressed (see below) and the
+   overlay paints the tint instead: a collapsed fold's marker row is one character in
+   the textarea but the overlay paints that row wide (start line, ellipsis, closing
+   tag), and stacking the native highlight over a tinted row read as a stripe at its
+   boundary. The tint spans the whole row; the gutter stays out. Mirrors the global
    `::selection` amber. */
 .ce-line.ce-sel > .ce-code {
-  background: rgb(229 160 13 / 0.32);
+  background: var(--selection-bg);
 }
 
-/* While the textarea holds focus, its native highlight paints the marker cell on top
-   of the tint — two ambers stacked read darker than one, a patch of another colour at
-   the row's start. The tint yields that cell to the native highlight: the marker
-   character advances exactly `1ch` (the monospace width every character shares), so
-   the row reads as one even amber. The last pixel ramps in because the native
-   highlight's own right edge fades over it — a hard stop would leave a white seam
-   where the two meet. When the selection also covers the row's newline cell the
-   highlight reaches two cells: the paint emits `--ce-native: 2` on the row and the
-   gradient yields both. */
-.ce-root:has(> .ce-textarea:focus) .ce-line.ce-sel > .ce-code {
-  background: linear-gradient(
-    to right,
-    transparent 0,
-    transparent calc(var(--ce-native, 1) * 1ch - 1px),
-    rgb(229 160 13 / 0.32) calc(var(--ce-native, 1) * 1ch)
-  );
+/* The selection's marks on the lines it touches: the suppressed native highlight
+   cannot reach the overlay's text, so the overlay paints the amber the global
+   `::selection` would paint as spans inside the lines — the mark machinery the search
+   highlights use. The covered marker rows keep the whole-row tint instead (the
+   controller skips them), so the two tints never stack. */
+.ce-sel-mark {
+  background-color: var(--selection-bg);
 }
 
-/* Unfocused, the native highlight is gone with the focus: the tint goes too, or the
-   covered row would stay amber while every other selected row stands clear. On an
-   engine without `:has` both rules stand dropped and the flat tint above rules. */
-.ce-root:not(:has(> .ce-textarea:focus)) .ce-line.ce-sel > .ce-code {
-  background: none;
+/* The textarea's native highlight is suppressed while the overlay paints its own:
+   the two layers stack into a darker amber wherever they overlap, and their edges
+   never align (the native highlight's edge is device-pixel-snapped, the tint's not),
+   which read as a stripe on any partially covered row. The overlay is the single
+   source of the tint, so one rule turns it off — except where the textarea paints the
+   text itself and there is no overlay to paint the selection: plain mode, and
+   mid-composition. */
+.ce-root:not(.ce-plain):not(.ce-composing) .ce-textarea::selection {
+  background: transparent;
 }
 
 .ce-line {

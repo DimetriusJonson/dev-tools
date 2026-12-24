@@ -11,7 +11,9 @@ use std::sync::{Arc, Mutex};
 use web_sys::wasm_bindgen::JsCast;
 
 use super::fold::{self, Fold};
-use super::highlights::{self, EditorHighlight, LineDecor, add_match_marks, split_highlights};
+use super::highlights::{
+    self, EditorHighlight, LineDecor, add_match_marks, add_selection_marks, split_highlights,
+};
 use super::model::TextModel;
 use super::render::{self, FoldButton, LineRender};
 use super::search::find_matches;
@@ -59,8 +61,9 @@ struct PlanCache {
     buttons: Vec<FoldButton>,
     /// The marker rows of the plan — `(start line, view offset of the marker
     /// character)`, in row order; empty while nothing is collapsed. The selection
-    /// repaint compares the marker rows a selection covers against the painted
-    /// ones per event, in O(markers) instead of O(rows).
+    /// repaint walks the painted rows in view order to find the covered marker
+    /// rows, and a marker's offset is what tells it where the row sits in the
+    /// textarea's selection space.
     markers: Vec<(usize, usize)>,
 }
 
@@ -130,11 +133,22 @@ pub struct EditorState {
     /// compares the live selection against it, so a caret move that moves no marker row
     /// costs no repaint.
     selection: Option<(usize, usize)>,
+    /// Whether the textarea holds focus at the last paint: the native highlight is
+    /// suppressed, so the overlay paints the tint itself — and only while the textarea
+    /// is focused ([`paint`](EditorController::paint) records it per paint; the CSS can
+    /// no longer see the textarea through `:has`).
+    selection_focused: bool,
     /// The start lines of the marker rows the selection covered at the last paint, in
-    /// row order, paired with the character cells the textarea's native highlight reaches
-    /// on each ([`covered_cells`](fold::covered_cells)): the repaint trigger's comparison
-    /// — a selection that moved but paints the rows the same way repaints nothing.
-    sel_cells: Vec<(usize, u8)>,
+    /// row order ([`covered_starts`](fold::covered_starts)): the repaint trigger's
+    /// comparison — a selection that moved but paints the rows the same way repaints
+    /// nothing.
+    sel_starts: Vec<usize>,
+    /// The selection's document UTF-16 range at the last paint, mapped through the fold
+    /// plan (`selection_doc_range`) — the range whose marks the overlay paints on the
+    /// lines the selection touches. `None` for a collapsed caret, out of focus or a
+    /// plain-mode paint: the repaint trigger compares it, so a caret move costs no
+    /// repaint and a moved mark does.
+    sel_doc: Option<(usize, usize)>,
     /// The document texts before edits, oldest first: the textarea's native undo cannot
     /// survive the programmatic re-projection — a fold toggle, a cut or an external
     /// change rewrites its value and the browser drops its undo stack — so
@@ -177,7 +191,9 @@ impl EditorState {
             painted_line_h: 0.0,
             plan_cache: None,
             selection: None,
-            sel_cells: Vec::new(),
+            selection_focused: false,
+            sel_starts: Vec::new(),
+            sel_doc: None,
             undo: Vec::new(),
             redo: Vec::new(),
         }
@@ -327,6 +343,27 @@ fn apply_text(state: &mut EditorState, text: &str) {
         state.active = 0;
     } else {
         state.matches = Vec::new();
+    }
+}
+
+/// The selection's document UTF-16 range mapped through the cached fold plan: the marks
+/// follow the selection's document characters, not the view's rows — a selection over a
+/// collapsed fold's marker row maps onto the fold's bounds and the lines around it, and
+/// the hidden lines inside the fold map onto nothing the renderer paints. `None` when the
+/// mapped range is empty: a collapsed caret paints no marks.
+fn selection_doc_range(
+    model: &TextModel,
+    plan: Option<&[fold::ViewLine]>,
+    from: usize,
+    to: usize,
+) -> Option<(usize, usize)> {
+    match plan {
+        Some(plan) => {
+            let from = fold::view_to_doc_in_plan(model, plan, from);
+            let to = fold::view_to_doc_in_plan(model, plan, to);
+            model.clamp_range(from, to)
+        }
+        None => model.clamp_range(from, to),
     }
 }
 
@@ -498,39 +535,59 @@ impl EditorController {
         }
     }
 
-    /// The selection-change repaint: the textarea's native `::selection` highlight
-    /// covers the selected characters, but a collapsed fold's marker row is a single
-    /// character in the textarea while the overlay paints it wide (start line,
-    /// ellipsis, closing tag) — the covered rows are tinted by the paint instead.
-    /// Only a selection that moved the covered marker rows — or moved the native
-    /// highlight's extent inside one — repaints: the comparison is O(markers), not
-    /// O(rows), and a caret move inside the text costs nothing.
+    /// The selection-change repaint: the textarea's native `::selection` highlight is
+    /// suppressed, so the overlay paints the selection itself — the tint of the covered
+    /// marker rows, and on the lines the selection touches the amber marks of its
+    /// document range. A repaint happens when the painted result would differ: the
+    /// covered marker rows moved, the marks' document range moved, or the focus flipped
+    /// (the tint follows it). A collapsed caret paints neither tint nor marks, so caret
+    /// moves cost nothing; the comparison walks the covered rows' marker offsets
+    /// (O(markers)) and the cached plan's rows (O(rows)) — never rebuilding the plan.
     pub fn paint_selection(&self) {
         let repaint = {
             let mut state = self.state.lock().unwrap();
+            let mut repaint = false;
             // Mid-composition the overlay stands hidden and the textarea holds the
             // in-flight text: its selection is not the view's yet. Plain mode paints
             // no overlay and no marker rows.
             if state.composing || state.is_plain() {
-                false
+                repaint = false;
             } else {
-                match self.live_selection() {
-                    None => false,
-                    Some(live) if state.selection == Some(live) => false,
-                    Some(live) => {
+                let live = self.live_selection();
+                let focused = self.textarea_focused();
+                // The focus flipped: the tint drops with it (out of focus the native
+                // highlight is gone), so the paint must follow.
+                if focused != state.selection_focused {
+                    state.selection = live;
+                    state.selection_focused = focused;
+                    repaint = true;
+                } else if let Some(live) = live {
+                    if state.selection != Some(live) {
                         state.selection = Some(live);
-                        match state.plan_cache.as_ref() {
-                            // The paint rebuilds the cache and stores the fresh
-                            // coverage anyway: repaint unconditionally.
-                            None => true,
-                            Some(cache) => {
-                                let covered = fold::covered_cells(&cache.markers, live.0, live.1);
-                                covered != state.sel_cells
+                        // Out of focus the overlay paints nothing, so a selection change
+                        // there changes no paint: no comparison, no repaint.
+                        if focused {
+                            match state.plan_cache.as_ref() {
+                                // The paint rebuilds the cache and stores the fresh
+                                // coverage anyway: repaint unconditionally.
+                                None => repaint = true,
+                                Some(cache) => {
+                                    let covered =
+                                        fold::covered_starts(&cache.markers, live.0, live.1);
+                                    let doc = selection_doc_range(
+                                        &state.model,
+                                        cache.plan.as_deref(),
+                                        live.0,
+                                        live.1,
+                                    );
+                                    repaint = covered != state.sel_starts || doc != state.sel_doc;
+                                }
                             }
                         }
                     }
                 }
             }
+            repaint
         };
         if repaint {
             self.render();
@@ -557,9 +614,11 @@ impl EditorController {
             state.window = None;
             state.windowed = false;
             // Plain mode paints no overlay and no marker rows: the selection is still
-            // recorded (the trigger skips plain mode), with nothing covered.
+            // recorded (the trigger skips plain mode), with nothing covered and no marks.
             state.selection = self.live_selection();
-            state.sel_cells.clear();
+            state.sel_starts.clear();
+            state.sel_doc = None;
+            state.selection_focused = self.textarea_focused();
             state.last_relayout = self.layout_metrics();
             // Repainting reflows the layers' content, so the scroll position is copied
             // back here too: a repaint while scrolled would otherwise reset the layers.
@@ -583,25 +642,37 @@ impl EditorController {
         state.ensure_plan();
         let total_rows = state.total_rows;
 
-        // The selection the overlay is painted under: the textarea's live range and the
-        // marker rows it covers, with the native highlight's cell count per row. A
-        // collapsed fold's marker row is one character in the textarea, so its native
-        // `::selection` highlight reaches only that one cell (or the newline's too, when
-        // the selection runs past the marker) of the row the overlay paints wide; the
-        // covered rows carry the `ce-sel` tint the paint emits and yield exactly those
-        // cells to the native highlight —
+        // The selection the overlay is painted under: the textarea's live range, whether
+        // it holds focus, the marker rows the range covers, and the range's document
+        // mapping. The native highlight is suppressed, so the overlay paints the selection
+        // itself: the tint of every covered row — a collapsed fold's marker row is one
+        // character in the textarea while the overlay paints that row wide (start line,
+        // ellipsis, closing tag) — and, on the lines the selection touches, the amber
+        // marks of its document range. A selection out of focus paints nothing — the
+        // native highlight is gone with it — and the paint follows focus: the CSS can no
+        // longer see the textarea through `:has`.
         // [`paint_selection`](EditorController::paint_selection) compares the next
-        // selection against these.
+        // selection and focus against these.
         let selection = self.live_selection();
-        let sel_cells: Vec<(usize, u8)> = match selection {
-            Some((from, to)) => {
+        let focused = self.textarea_focused();
+        let sel_starts: Vec<usize> = match selection {
+            Some((from, to)) if focused => {
                 let cache = state.plan_cache.as_ref().expect("ensure_plan built the cache");
-                fold::covered_cells(&cache.markers, from, to)
+                fold::covered_starts(&cache.markers, from, to)
             }
-            None => Vec::new(),
+            _ => Vec::new(),
+        };
+        let sel_doc: Option<(usize, usize)> = match selection {
+            Some((from, to)) if focused => {
+                let cache = state.plan_cache.as_ref().expect("ensure_plan built the cache");
+                selection_doc_range(&state.model, cache.plan.as_deref(), from, to)
+            }
+            _ => None,
         };
         state.selection = selection;
-        state.sel_cells = sel_cells.clone();
+        state.selection_focused = focused;
+        state.sel_starts = sel_starts.clone();
+        state.sel_doc = sel_doc;
 
         // The window to paint: the whole document while it is small (the window machinery
         // would cost more than it saves — and is the one-constant rollback), while the
@@ -646,6 +717,12 @@ impl EditorController {
                 if !state.query.is_empty() {
                     add_match_marks(&state.model, &state.matches, state.active, &mut decor);
                 }
+                // The selection's marks on the lines it touches: the suppressed native
+                // highlight cannot reach the overlay's text, so the amber the global
+                // `::selection` would paint is painted here instead — spans inside the
+                // lines. The covered marker rows keep the whole-row tint instead (the
+                // skip set), so the two tints never stack.
+                add_selection_marks(&state.model, sel_doc, "ce-sel-mark", &sel_starts, &mut decor);
                 let mut lexer = Lexer::new();
                 let mut line_renders: Vec<LineRender> =
                     render::build_line_renders(&state.model, &decor);
@@ -653,9 +730,8 @@ impl EditorController {
                 // a collapsed fold's start line as its marker row, and that is the row
                 // the textarea's one-cell highlight cannot reach.
                 for (i, line_render) in line_renders.iter_mut().enumerate() {
-                    if let Some(&(_, cells)) = sel_cells.iter().find(|&&(start, _)| start == i) {
+                    if sel_starts.contains(&i) {
                         line_render.sel = true;
-                        line_render.sel_native = cells;
                     }
                 }
                 let html = render::render_lines_html(
@@ -715,6 +791,17 @@ impl EditorController {
                         &mut decor,
                     );
                 }
+                // The selection's marks, resolved through `doc_lines` like the windowed
+                // match marks; the covered marker rows keep the whole-row tint instead
+                // (the skip set), so the two tints never stack.
+                highlights::add_selection_marks_in(
+                    &state.model,
+                    sel_doc,
+                    "ce-sel-mark",
+                    &doc_lines,
+                    &sel_starts,
+                    &mut decor,
+                );
                 let renders: Vec<(usize, LineRender)> =
                     render::build_line_renders_for(&state.model, &decor, &doc_lines);
 
@@ -727,11 +814,8 @@ impl EditorController {
                     .map(|(entry, (_, mut line_render))| {
                         match entry {
                             fold::ViewLine::Marker(start, _) => {
-                                if let Some(&(_, cells)) =
-                                    sel_cells.iter().find(|&&(s, _)| s == start)
-                                {
+                                if sel_starts.contains(&start) {
                                     line_render.sel = true;
-                                    line_render.sel_native = cells;
                                 }
                             }
                             fold::ViewLine::Doc(_) | fold::ViewLine::Hidden(_) => {}
@@ -876,6 +960,21 @@ impl EditorController {
         let from = textarea.selection_start().ok().flatten()? as usize;
         let to = textarea.selection_end().ok().flatten()? as usize;
         Some((from, to))
+    }
+
+    /// Whether the textarea holds focus: the overlay paints the selection tint only
+    /// while it does — out of focus the native highlight is gone with it, and the tint
+    /// must go too (a covered row would stay amber while every other row stands clear).
+    fn textarea_focused(&self) -> bool {
+        let Some(textarea) = self.textarea_ref.get_untracked() else {
+            return false;
+        };
+        let Some(active) =
+            web_sys::window().and_then(|window| window.document()).and_then(|doc| doc.active_element())
+        else {
+            return false;
+        };
+        active.dyn_ref::<web_sys::HtmlTextAreaElement>() == Some(&textarea)
     }
 
     /// The height of a painted line in px, `None` while no line is painted yet: the
