@@ -52,6 +52,11 @@ struct PlanCache {
     painted: Option<Vec<fold::ViewLine>>,
     /// Every fold button with its view row, in row order.
     buttons: Vec<FoldButton>,
+    /// The marker rows of the plan — `(start line, view offset of the marker
+    /// character)`, in row order; empty while nothing is collapsed. The selection
+    /// repaint compares the marker rows a selection covers against the painted
+    /// ones per event, in O(markers) instead of O(rows).
+    markers: Vec<(usize, usize)>,
 }
 
 /// Everything the editor paints: the text model plus the decoration on top of it.
@@ -115,6 +120,15 @@ pub struct EditorState {
     /// means stale, see [`ensure_plan`](EditorState::ensure_plan)): the windowed paint
     /// needs them per repaint, and rebuilding them is O(document).
     plan_cache: Option<PlanCache>,
+    /// The textarea's selection `[from, to)` in view UTF-16 offsets at the last paint,
+    /// `None` while the textarea is unmounted. [`paint_selection`](EditorController::paint_selection)
+    /// compares the live selection against it, so a caret move that moves no marker row
+    /// costs no repaint.
+    selection: Option<(usize, usize)>,
+    /// The start lines of the marker rows the selection covered at the last paint, in
+    /// row order: the repaint trigger's comparison — a selection that moved but covers
+    /// the same marker rows repaints nothing.
+    sel_starts: Vec<usize>,
 }
 
 impl EditorState {
@@ -145,6 +159,8 @@ impl EditorState {
             total_rows: 0,
             painted_line_h: 0.0,
             plan_cache: None,
+            selection: None,
+            sel_starts: Vec::new(),
         }
     }
 
@@ -197,6 +213,8 @@ impl EditorState {
         }
         let plan = fold::view_plan(&self.folds, self.model.line_count());
         let painted = plan.as_ref().map(|plan| view_window::painted_rows(plan));
+        let markers =
+            plan.as_deref().map(|plan| fold::marker_offsets(&self.model, plan)).unwrap_or_default();
         let buttons: Vec<FoldButton> = fold::fold_rows(&self.folds, self.model.line_count())
             .into_iter()
             .map(|(row, start)| FoldButton {
@@ -210,7 +228,7 @@ impl EditorState {
             .collect();
         self.total_rows =
             plan.as_deref().map(fold::view_row_count).unwrap_or(self.model.line_count());
-        self.plan_cache = Some(PlanCache { plan, painted, buttons });
+        self.plan_cache = Some(PlanCache { plan, painted, buttons, markers });
     }
 
     /// Drops the cached states from the first changed line on: an edit changed the text
@@ -361,6 +379,44 @@ impl EditorController {
         }
     }
 
+    /// The selection-change repaint: the textarea's native `::selection` highlight
+    /// covers the selected characters, but a collapsed fold's marker row is a single
+    /// character in the textarea while the overlay paints it wide (start line,
+    /// ellipsis, closing tag) — the covered rows are tinted by the paint instead.
+    /// Only a selection that moved the covered marker rows repaints: the comparison
+    /// is O(markers), not O(rows), and a caret move inside the text costs nothing.
+    pub fn paint_selection(&self) {
+        let repaint = {
+            let mut state = self.state.lock().unwrap();
+            // Mid-composition the overlay stands hidden and the textarea holds the
+            // in-flight text: its selection is not the view's yet. Plain mode paints
+            // no overlay and no marker rows.
+            if state.composing || state.is_plain() {
+                false
+            } else {
+                match self.live_selection() {
+                    None => false,
+                    Some(live) if state.selection == Some(live) => false,
+                    Some(live) => {
+                        state.selection = Some(live);
+                        match state.plan_cache.as_ref() {
+                            // The paint rebuilds the cache and stores the fresh
+                            // coverage anyway: repaint unconditionally.
+                            None => true,
+                            Some(cache) => {
+                                let covered = fold::covered_starts(&cache.markers, live.0, live.1);
+                                covered != state.sel_starts
+                            }
+                        }
+                    }
+                }
+            }
+        };
+        if repaint {
+            self.render();
+        }
+    }
+
     /// The core repaint. `force` (a `render()` call) always repaints; a window repaint
     /// (`force == false`) is a no-op while the computed window stands, so the scroll
     /// handler can call it per event cheaply.
@@ -380,6 +436,10 @@ impl EditorController {
             state.painted = true;
             state.window = None;
             state.windowed = false;
+            // Plain mode paints no overlay and no marker rows: the selection is still
+            // recorded (the trigger skips plain mode), with nothing covered.
+            state.selection = self.live_selection();
+            state.sel_starts.clear();
             state.last_relayout = self.layout_metrics();
             // Repainting reflows the layers' content, so the scroll position is copied
             // back here too: a repaint while scrolled would otherwise reset the layers.
@@ -402,6 +462,23 @@ impl EditorController {
         // rebuilding the plan and walking the fold rows per repaint.
         state.ensure_plan();
         let total_rows = state.total_rows;
+
+        // The selection the overlay is painted under: the textarea's live range and
+        // the marker rows it covers. A collapsed fold's marker row is one character in
+        // the textarea, so its native `::selection` highlight reaches only that one
+        // cell of the row the overlay paints wide; the covered rows carry the `ce-sel`
+        // tint the paint emits, and [`paint_selection`](EditorController::paint_selection)
+        // compares the next selection against these two.
+        let selection = self.live_selection();
+        let sel_starts: Vec<usize> = match selection {
+            Some((from, to)) => {
+                let cache = state.plan_cache.as_ref().expect("ensure_plan built the cache");
+                fold::covered_starts(&cache.markers, from, to)
+            }
+            None => Vec::new(),
+        };
+        state.selection = selection;
+        state.sel_starts = sel_starts.clone();
 
         // The window to paint: the whole document while it is small (the window machinery
         // would cost more than it saves — and is the one-constant rollback), while the
@@ -447,8 +524,14 @@ impl EditorController {
                     add_match_marks(&state.model, &state.matches, state.active, &mut decor);
                 }
                 let mut lexer = Lexer::new();
-                let line_renders: Vec<LineRender> =
+                let mut line_renders: Vec<LineRender> =
                     render::build_line_renders(&state.model, &decor);
+                // The covered marker rows' start lines carry the tint: the plan paints
+                // a collapsed fold's start line as its marker row, and that is the row
+                // the textarea's one-cell highlight cannot reach.
+                for (i, line_render) in line_renders.iter_mut().enumerate() {
+                    line_render.sel = sel_starts.contains(&i);
+                }
                 let html = render::render_lines_html(
                     &state.model,
                     &state.lang,
@@ -510,9 +593,19 @@ impl EditorController {
                     render::build_line_renders_for(&state.model, &decor, &doc_lines);
 
                 // `entries`, `doc_lines` and `renders` share one order, so the rows pair
-                // up by position.
-                let rows: Vec<(fold::ViewLine, LineRender)> =
-                    entries.into_iter().zip(renders.iter().map(|(_, r)| r.clone())).collect();
+                // up by position. A marker row paints its start line's decoration and
+                // carries the tint when the selection covers its marker character.
+                let rows: Vec<(fold::ViewLine, LineRender)> = entries
+                    .into_iter()
+                    .zip(renders.into_iter())
+                    .map(|(entry, (_, mut line_render))| {
+                        line_render.sel = match entry {
+                            fold::ViewLine::Marker(start, _) => sel_starts.contains(&start),
+                            fold::ViewLine::Doc(_) | fold::ViewLine::Hidden(_) => false,
+                        };
+                        (entry, line_render)
+                    })
+                    .collect();
 
                 let (top_h, bottom_h) =
                     view_window::spacer_heights(w, state.total_rows, state.line_h_px);
@@ -640,6 +733,16 @@ impl EditorController {
             OVERSCAN,
             state.total_rows,
         ))
+    }
+
+    /// The textarea's live selection `[from, to)` in view UTF-16 offsets, `None` while
+    /// the textarea is unmounted: read per repaint and per selection event, so the
+    /// stored selection never goes stale between events.
+    fn live_selection(&self) -> Option<(usize, usize)> {
+        let textarea = self.textarea_ref.get_untracked()?;
+        let from = textarea.selection_start().ok().flatten()? as usize;
+        let to = textarea.selection_end().ok().flatten()? as usize;
+        Some((from, to))
     }
 
     /// The height of a painted line in px, `None` while no line is painted yet: the

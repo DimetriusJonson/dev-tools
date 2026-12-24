@@ -218,6 +218,25 @@ pub fn CodeEditor(
         move |_ev| controller.paint_window()
     };
 
+    // The selection repaint: the textarea's native `::selection` highlight covers the
+    // selected characters, but a collapsed fold's marker row is one character in the
+    // textarea while the overlay paints it wide (start line, ellipsis, closing tag) —
+    // the controller tints the covered rows and repaints only when the covered marker
+    // rows moved. `select` reports the selections; `mouseup` and `keyup` catch the
+    // caret moves (a click deselecting a covered row) some browsers miss on `select`.
+    let on_select = {
+        let controller = controller.clone();
+        move |_ev: web_sys::Event| controller.paint_selection()
+    };
+    let on_mouseup = {
+        let controller = controller.clone();
+        move |_ev: MouseEvent| controller.paint_selection()
+    };
+    let on_keyup = {
+        let controller = controller.clone();
+        move |_ev: KeyboardEvent| controller.paint_selection()
+    };
+
     let open_search = {
         UnsyncCallback::new(move |_| {
             set_search_open.set(true);
@@ -697,6 +716,9 @@ pub fn CodeEditor(
                     }
                 }
                 on:scroll=on_scroll
+                on:select=on_select
+                on:mouseup=on_mouseup
+                on:keyup=on_keyup
                 on:copy=on_copy
                 on:cut=on_cut
                 on:keydown=on_keydown

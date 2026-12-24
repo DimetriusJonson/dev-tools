@@ -19,6 +19,11 @@ pub type LineMark = (usize, usize, &'static str);
 pub struct LineRender {
     pub classes: String,
     pub marks: Vec<LineMark>,
+    /// Whether the textarea's selection covers this row. A collapsed fold's marker row
+    /// is a single character in the textarea, so the native `::selection` highlight
+    /// reaches only that one char cell of the row the overlay paints wide; the
+    /// controller marks the covered rows and the paint tints them like the selection.
+    pub sel: bool,
 }
 
 /// Renders every overlay line as `<div class="ce-line">…</div>` blocks.
@@ -184,6 +189,9 @@ fn paint_line_with(
         out.push(' ');
         out.push_str(&line_render.classes);
     }
+    if line_render.sel {
+        out.push_str(" ce-sel");
+    }
     out.push_str("\"><span class=\"ce-gutter\">");
     out.push_str(&(line_idx + 1).to_string());
     out.push_str("</span><span class=\"ce-code\">");
@@ -337,6 +345,7 @@ pub fn build_line_renders(model: &TextModel, decor: &[LineDecor]) -> Vec<LineRen
         .map(|(line_idx, d)| LineRender {
             classes: d.line_classes.join(" "),
             marks: decor_marks(model, line_idx, d),
+            sel: false,
         })
         .collect()
 }
@@ -360,6 +369,7 @@ pub fn build_line_renders_for(
                 LineRender {
                     classes: d.line_classes.join(" "),
                     marks: decor_marks(model, line, d),
+                    sel: false,
                 },
             )
         })
@@ -388,7 +398,7 @@ mod tests {
     use super::*;
 
     fn plain() -> LineRender {
-        LineRender { classes: String::new(), marks: vec![] }
+        LineRender { classes: String::new(), marks: vec![], sel: false }
     }
 
     #[test]
@@ -468,6 +478,53 @@ mod tests {
     }
 
     #[test]
+    fn the_selected_marker_row_carries_the_selection_class() {
+        let text = "<root>\n  hidden\n</root>";
+        let model = TextModel::new(text);
+        let decor: Vec<LineDecor> = vec![LineDecor::default(); model.line_count()];
+        let mut line_renders = build_line_renders(&model, &decor);
+        // The selection covers the fold's marker character: the row the overlay paints
+        // wide for it carries the tint the textarea's one-char-cell highlight cannot reach.
+        line_renders[0].sel = true;
+        let plan = vec![
+            fold::ViewLine::Marker(0, 2),
+            fold::ViewLine::Hidden(1),
+            fold::ViewLine::Hidden(2),
+        ];
+        let mut lexer = Lexer::new();
+        let html = render_lines_html(&model, "xml", &mut lexer, &line_renders, Some(&plan));
+        assert!(html.contains("class=\"ce-line ce-sel\""));
+    }
+
+    #[test]
+    fn an_unselected_row_carries_no_selection_class() {
+        let text = "<root>\n  hidden\n</root>";
+        let model = TextModel::new(text);
+        let decor: Vec<LineDecor> = vec![LineDecor::default(); model.line_count()];
+        let line_renders = build_line_renders(&model, &decor);
+        let plan = vec![
+            fold::ViewLine::Marker(0, 2),
+            fold::ViewLine::Hidden(1),
+            fold::ViewLine::Hidden(2),
+        ];
+        let mut lexer = Lexer::new();
+        let html = render_lines_html(&model, "xml", &mut lexer, &line_renders, Some(&plan));
+        assert!(!html.contains("ce-sel"));
+    }
+
+    #[test]
+    fn the_windowed_selected_marker_row_carries_the_selection_class() {
+        let model = TextModel::new("<root>\n  hidden\n</root>");
+        let rows = vec![(
+            fold::ViewLine::Marker(0, 2),
+            LineRender { classes: String::new(), marks: vec![], sel: true },
+        )];
+        let mut lexer = Lexer::new();
+        let html = render_window_html(&model, "xml", &mut lexer, &rows, 0.0, 0.0, &[]);
+        assert!(html.contains("class=\"ce-line ce-sel\""));
+    }
+
+    #[test]
     fn fold_layer_positions_buttons_by_row() {
         let buttons = vec![
             FoldButton { row: 0, start: 1, collapsed: false },
@@ -503,6 +560,7 @@ mod tests {
         let lines = [LineRender {
             classes: "ce-diff-line-added".to_owned(),
             marks: vec![(0, 2, "m1"), (3, 5, "m2")],
+            sel: false,
         }];
         let html = render_lines_html(&model, "text", &mut lexer, &lines, None);
         assert!(html.contains("class=\"ce-line ce-diff-line-added\""));
@@ -516,7 +574,8 @@ mod tests {
         let mut lexer = Lexer::new();
         // The mark covers the key token exactly, so the span carries both classes; the
         // quote characters are escaped in the overlay HTML.
-        let lines = [LineRender { classes: String::new(), marks: vec![(1, 4, "m")] }];
+        let lines =
+            [LineRender { classes: String::new(), marks: vec![(1, 4, "m")], sel: false }];
         let html = render_lines_html(&model, "json", &mut lexer, &lines, None);
         assert!(html.contains("<span class=\"tok-keyword m\">&quot;a&quot;</span>"));
     }

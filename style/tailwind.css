@@ -497,6 +497,16 @@ html[data-theme="dark"] {
   color: var(--text-disabled);
 }
 
+/* The tint for a row the textarea's selection covers: the native `::selection`
+   highlight reaches only the marker character's one cell of a collapsed fold's row,
+   while the overlay paints that row wide (start line, ellipsis, closing tag) — the
+   controller marks the covered rows and the paint tints them like the selection. The
+   gutter stays out, as the native highlight leaves it out. Mirrors the global
+   `::selection` amber. */
+.ce-line.ce-sel > .ce-code {
+  background: rgb(229 160 13 / 0.32);
+}
+
 .ce-line {
   display: flex;
   white-space: pre;
