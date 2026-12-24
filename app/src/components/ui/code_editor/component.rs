@@ -307,6 +307,7 @@ pub fn CodeEditor(
         let navigate = navigate.clone();
         let close_search = close_search.clone();
         let state = state.clone();
+        let controller = controller.clone();
         move |ev: KeyboardEvent| {
             // Ctrl on Linux/Windows, Cmd on macOS: without the meta check the browser
             // would open its own find bar on macOS instead of the editor's. The shortcut
@@ -316,6 +317,35 @@ pub fn CodeEditor(
             if (ev.ctrl_key() || ev.meta_key()) && ev.code() == "KeyF" {
                 ev.prevent_default();
                 open_search.run(());
+            } else if (ev.ctrl_key() || ev.meta_key()) && ev.code() == "KeyZ" {
+                // The editor keeps its own undo history: the textarea's native undo dies
+                // on every programmatic re-projection of its value (a fold toggle, a cut,
+                // an external change rewrites the value and the browser drops the stack),
+                // so Ctrl+Z steps the controller's stacks instead. Same keying as Ctrl+F.
+                let composing = state.lock().unwrap().composing;
+                if read_only || composing {
+                    return; // a readonly surface takes no edit; mid-composition the IME stands
+                }
+                ev.prevent_default();
+                if ev.shift_key() {
+                    controller.redo();
+                } else {
+                    controller.undo();
+                }
+                // The stepped text echoes to the value signal and the search count, as a
+                // commit's do: the stacks carry texts only, and the model holds the rest.
+                set_value.set(state.lock().unwrap().model.text().to_owned());
+                set_search_count.set(controller.search_stats());
+            } else if (ev.ctrl_key() || ev.meta_key()) && ev.code() == "KeyY" {
+                // Windows' redo shortcut; Shift+Ctrl+Z above covers the rest.
+                let composing = state.lock().unwrap().composing;
+                if read_only || composing {
+                    return;
+                }
+                ev.prevent_default();
+                controller.redo();
+                set_value.set(state.lock().unwrap().model.text().to_owned());
+                set_search_count.set(controller.search_stats());
             } else if ev.key().as_str() == "Tab" && ev.shift_key() {
                 // Shift+Tab inserts a tab character instead of walking the focus
                 // backwards: the editor is a text surface and owes its user the tab key.
@@ -472,7 +502,30 @@ pub fn CodeEditor(
             let Some(data) = ev.clipboard_data() else { return };
             let _ = data.set_data("text/plain", &doc);
             ev.prevent_default();
+            // The caret lands where a native cut puts it — at the start of the removed
+            // range: the document offset the selection start pointed at, carried onto the
+            // new view (the folds are recomputed for the shortened document). `set_text`
+            // rewrites the textarea's value, which drops the selection to the end and
+            // reflows the scroll range, so the caret and the scroll are put back the way
+            // a fold toggle does — otherwise the cut throws the caret across the document.
+            let caret_at = {
+                let state = state.lock().unwrap();
+                fold::view_to_doc(&state.model, &state.folds, start.min(end) as usize)
+            };
+            let scroll_top = textarea.scroll_top();
             controller.set_text(&next);
+            let caret = {
+                let state = state.lock().unwrap();
+                let caret = fold::doc_to_view(&state.model, &state.folds, caret_at);
+                let projected = fold::project(&state.model, &state.folds)
+                    .unwrap_or_else(|| state.model.text().to_owned());
+                caret.min(projected.encode_utf16().count()) as u32
+            };
+            let _ = textarea.set_selection_start(Some(caret));
+            let _ = textarea.set_selection_end(Some(caret));
+            let max_top =
+                textarea.scroll_height().max(textarea.client_height()) - textarea.client_height();
+            textarea.set_scroll_top(scroll_top.clamp(0, max_top));
             if let Ok(input) = web_sys::Event::new("input") {
                 let _ = textarea.dispatch_event(&input);
             }

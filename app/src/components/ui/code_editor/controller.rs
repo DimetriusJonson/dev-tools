@@ -40,6 +40,11 @@ pub const READ_ONLY_PLAIN_BYTE_THRESHOLD: usize = 5_000_000;
 /// outpaces a repaint by more than the visible rows, and the overscan is what keeps the
 /// window ahead of it.
 const OVERSCAN: usize = 5;
+/// Bounds of the edit history (entries, total bytes). The history grows one entry per
+/// text change — one per keystroke — so an unbounded stack would hold a whole session's
+/// texts on a large document; the oldest entries drop first.
+const UNDO_LIMIT: usize = 200;
+const UNDO_BUDGET: usize = 8 * 1024 * 1024;
 
 /// The fold plan cached together with the row data derived from it, valid until the
 /// folds or the text change ([`ensure_plan`](EditorState::ensure_plan)).
@@ -129,6 +134,17 @@ pub struct EditorState {
     /// row order: the repaint trigger's comparison — a selection that moved but covers
     /// the same marker rows repaints nothing.
     sel_starts: Vec<usize>,
+    /// The document texts before edits, oldest first: the textarea's native undo cannot
+    /// survive the programmatic re-projection — a fold toggle, a cut or an external
+    /// change rewrites its value and the browser drops its undo stack — so
+    /// [`undo`](EditorController::undo) and [`redo`](EditorController::redo) step this
+    /// history instead. Bounded by [`UNDO_LIMIT`] entries and [`UNDO_BUDGET`] bytes; a
+    /// fresh edit clears the redo stack.
+    undo: Vec<String>,
+    /// The document texts of undone edits, oldest first: the mirror of
+    /// [`undo`](EditorState::undo), re-applied by
+    /// [`redo`](EditorController::redo).
+    redo: Vec<String>,
 }
 
 impl EditorState {
@@ -161,6 +177,8 @@ impl EditorState {
             plan_cache: None,
             selection: None,
             sel_starts: Vec::new(),
+            undo: Vec::new(),
+            redo: Vec::new(),
         }
     }
 
@@ -267,6 +285,50 @@ impl EditorState {
     }
 }
 
+/// Records `text` on a history stack's end, dropping the oldest entries past the entry
+/// and byte budgets: the stacks grow one entry per text change, and a long session on a
+/// large document would otherwise hold the whole session's texts.
+fn push_history(stack: &mut Vec<String>, text: String) {
+    stack.push(text);
+    while stack.len() > UNDO_LIMIT {
+        stack.remove(0);
+    }
+    let mut bytes: usize = stack.iter().map(String::len).sum();
+    while bytes > UNDO_BUDGET && !stack.is_empty() {
+        bytes -= stack.remove(0).len();
+    }
+}
+
+/// Swaps the model onto `text`: the folds carry across the shifted lines, the lexer state
+/// cache drops from the first changed line, and an active search re-runs. The history
+/// stacks belong to the caller: [`set_text`](EditorController::set_text) records the undo
+/// entry, undo and redo shuffle their own stacks before applying.
+fn apply_text(state: &mut EditorState, text: &str) {
+    let old = state.model.text().to_owned();
+    state.model = TextModel::new(text);
+    state.painted = false;
+    state.plan_cache = None;
+    state.invalidate_line_states(&old);
+    state.folds =
+        fold::compute_after_edit(&state.folds, &old, state.model.text(), &state.lang);
+    // Plain mode paints no overlay and no fold buttons, so a collapsed fold would
+    // hide lines the user can neither see nor unfold: there the view is the plain
+    // document, with no marker lines.
+    if state.is_plain() {
+        for fold in &mut state.folds {
+            fold.collapsed = false;
+        }
+    }
+    if !state.query.is_empty() {
+        state.matches = find_matches(state.model.text(), &state.query);
+        // The document changed under the query: the active match is stale, so the
+        // navigation restarts at the first one (the count reflects the new text).
+        state.active = 0;
+    } else {
+        state.matches = Vec::new();
+    }
+}
+
 /// The controller: shared state behind an `Arc` plus the DOM nodes it paints into.
 #[derive(Clone)]
 pub struct EditorController {
@@ -292,10 +354,12 @@ impl EditorController {
 
     /// Replaces the text of the model and re-runs an active search against the new text.
     /// The folds are recomputed for the new text, carrying the collapsed state across the
-    /// lines the edit shifted; the language switch keeps its own funnel. The textarea is
-    /// re-projected onto the new view: the model is the source of truth here, and a
-    /// textarea still holding an old collapsed view (with its markers) must not keep them
-    /// — the next commit would read the markers as document text.
+    /// lines the edit shifted; the language switch keeps its own funnel. The text before
+    /// the change is recorded as the undo entry and the redo stack drops — every text
+    /// change funnels here (a keystroke commit, a cut, an external replacement). The
+    /// textarea is re-projected onto the new view: the model is the source of truth here,
+    /// and a textarea still holding an old collapsed view (with its markers) must not keep
+    /// them — the next commit would read the markers as document text.
     pub fn set_text(&self, text: &str) {
         {
             let mut state = self.state.lock().unwrap();
@@ -303,29 +367,83 @@ impl EditorController {
                 return;
             }
             let old = state.model.text().to_owned();
-            state.model = TextModel::new(text);
-            state.painted = false;
-            state.plan_cache = None;
-            state.invalidate_line_states(&old);
-            state.folds =
-                fold::compute_after_edit(&state.folds, &old, state.model.text(), &state.lang);
-            // Plain mode paints no overlay and no fold buttons, so a collapsed fold would
-            // hide lines the user can neither see nor unfold: there the view is the plain
-            // document, with no marker lines.
-            if state.is_plain() {
-                for fold in &mut state.folds {
-                    fold.collapsed = false;
-                }
-            }
-            if !state.query.is_empty() {
-                state.matches = find_matches(state.model.text(), &state.query);
-                // The document changed under the query: the active match is stale, so the
-                // navigation restarts at the first one (the count reflects the new text).
-                state.active = 0;
-            } else {
-                state.matches = Vec::new();
-            }
+            push_history(&mut state.undo, old);
+            state.redo.clear();
+            apply_text(&mut state, text);
         }
+        self.project_textarea();
+    }
+
+    /// Steps the edit history back one entry: the current text goes to the redo stack,
+    /// the previous text is applied without a new history entry, and the caret and the
+    /// scroll are put back on the re-projected view. The textarea's native undo cannot
+    /// serve here — every programmatic re-projection of its value (a fold toggle, a cut,
+    /// an external change) drops the browser's undo stack — so the editor keeps its own
+    /// history. A no-op while nothing stands to undo.
+    pub fn undo(&self) {
+        self.step_history(true);
+    }
+
+    /// Steps the edit history forward one entry: the mirror of
+    /// [`undo`](EditorController::undo). A no-op while nothing stands to redo.
+    pub fn redo(&self) {
+        self.step_history(false);
+    }
+
+    fn step_history(&self, undoing: bool) {
+        let prev = {
+            let mut state = self.state.lock().unwrap();
+            let current = state.model.text().to_owned();
+            let prev = if undoing { state.undo.pop() } else { state.redo.pop() };
+            let Some(prev) = prev else { return };
+            // The step's other stack takes the text the step replaces; the two stacks
+            // are touched one at a time (a field borrow through the guard cannot coexist
+            // with another).
+            if undoing {
+                push_history(&mut state.redo, current);
+            } else {
+                push_history(&mut state.undo, current);
+            }
+            prev
+        };
+        {
+            let mut state = self.state.lock().unwrap();
+            apply_text(&mut state, &prev);
+        }
+        // The re-projection rewrites the textarea's value, which drops the selection to
+        // the end and reflows the scroll range: both are put back (clamped to the new
+        // view — the stacks carry texts only, so the caret stays where it was and only
+        // clamps), the same restore a rejected edit or a fold toggle does.
+        if let Some(textarea) = self.textarea_ref.get_untracked() {
+            let sel = (
+                textarea.selection_start().ok().flatten().map(|v| v as usize),
+                textarea.selection_end().ok().flatten().map(|v| v as usize),
+            );
+            let scroll_top = textarea.scroll_top();
+            self.project_textarea();
+            let limit = {
+                let state = self.state.lock().unwrap();
+                let projected = fold::project(&state.model, &state.folds)
+                    .unwrap_or_else(|| state.model.text().to_owned());
+                projected.encode_utf16().count()
+            };
+            if let (Some(from), Some(to)) = (sel.0, sel.1) {
+                let (from, to) = fold::clamp_selection(from, to, limit);
+                let _ = textarea.set_selection_start(Some(from as u32));
+                let _ = textarea.set_selection_end(Some(to as u32));
+            }
+            let max_top =
+                textarea.scroll_height().max(textarea.client_height()) - textarea.client_height();
+            textarea.set_scroll_top(scroll_top.clamp(0, max_top));
+        }
+        self.render();
+    }
+
+    /// Re-projects the textarea onto the view of the current text: the model is the
+    /// source of truth here, and a textarea still holding an old collapsed view (with its
+    /// markers) must not keep them — the next commit would read the markers as document
+    /// text.
+    fn project_textarea(&self) {
         if let Some(textarea) = self.textarea_ref.get_untracked() {
             let view = {
                 let state = self.state.lock().unwrap();
@@ -1138,6 +1256,76 @@ mod tests {
         let state = state.lock().unwrap();
         assert!(state.is_plain());
         assert!(state.folds.iter().all(|f| !f.collapsed));
+    }
+
+    /// A controller whose DOM refs stand empty (the host has no nodes): the text model
+    /// and the history stacks work, the textarea side is skipped.
+    fn bare_controller(state: Arc<Mutex<EditorState>>) -> EditorController {
+        EditorController::new(
+            state,
+            NodeRef::<Div>::new(),
+            NodeRef::<Textarea>::new(),
+            NodeRef::<Div>::new(),
+            NodeRef::<Div>::new(),
+        )
+    }
+
+    #[test]
+    fn set_text_records_the_history_and_undo_redo_step_it() {
+        let state = Arc::new(Mutex::new(EditorState::new("a", "text", false)));
+        let controller = bare_controller(state.clone());
+
+        controller.set_text("ab");
+        controller.set_text("abc");
+        assert_eq!(state.lock().unwrap().model.text(), "abc");
+
+        controller.undo();
+        assert_eq!(state.lock().unwrap().model.text(), "ab");
+        controller.undo();
+        assert_eq!(state.lock().unwrap().model.text(), "a");
+        // Nothing left to undo: the text stands and the empty stack changes nothing.
+        controller.undo();
+        assert_eq!(state.lock().unwrap().model.text(), "a");
+
+        controller.redo();
+        assert_eq!(state.lock().unwrap().model.text(), "ab");
+        controller.redo();
+        assert_eq!(state.lock().unwrap().model.text(), "abc");
+        controller.redo();
+        assert_eq!(state.lock().unwrap().model.text(), "abc");
+    }
+
+    #[test]
+    fn a_fresh_edit_clears_the_redo_stack() {
+        let state = Arc::new(Mutex::new(EditorState::new("a", "text", false)));
+        let controller = bare_controller(state.clone());
+
+        controller.set_text("ab");
+        controller.undo();
+        assert_eq!(state.lock().unwrap().model.text(), "a");
+        controller.set_text("ac");
+        // The fresh edit replaced the undone text: the redo stack has nothing to reapply.
+        controller.redo();
+        assert_eq!(state.lock().unwrap().model.text(), "ac");
+    }
+
+    #[test]
+    fn the_history_stacks_drop_the_oldest_entries_past_their_budgets() {
+        // The entry cap: after the push the oldest entry goes first.
+        let mut stack: Vec<String> = Vec::new();
+        for _ in 0..UNDO_LIMIT + 5 {
+            push_history(&mut stack, "x".to_owned());
+            assert!(stack.len() <= UNDO_LIMIT);
+        }
+        assert_eq!(stack.len(), UNDO_LIMIT);
+
+        // The byte budget: four entries over the total leave the last three standing.
+        let mut stack: Vec<String> = Vec::new();
+        let big = "x".repeat(UNDO_BUDGET / 4 + 1);
+        for _ in 0..4 {
+            push_history(&mut stack, big.clone());
+        }
+        assert_eq!(stack.len(), 3);
     }
 
     /// The states a from-scratch full lexing carries after every line.
