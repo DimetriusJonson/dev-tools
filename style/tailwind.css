@@ -525,6 +525,21 @@ html[data-theme="dark"] {
   background-color: var(--selection-bg);
 }
 
+/* The mark's background as a plain inline span stops at the font's content area:
+   the leading above and below the glyphs stands clear, so a multi-line selection
+   reads as separate amber strips with a gap between every line — while the native
+   highlight the marks replace fills the whole row. The mark becomes an inline block
+   one `--ce-line-h` tall, top-aligned in the line box: its background fills the row,
+   consecutive selected lines stand together, and the line box does not grow (the
+   block is exactly as tall as the line it sits in). Wrap mode keeps the plain inline
+   mark: an inline block cannot split across a soft wrap, and a mark straddling one
+   would drag the line's text off the textarea's wrap. */
+.ce-root:not(.ce-wrap) .ce-sel-mark {
+  display: inline-block;
+  line-height: var(--ce-line-h);
+  vertical-align: top;
+}
+
 /* The textarea's native highlight is suppressed while the overlay paints its own:
    the two layers stack into a darker amber wherever they overlap, and their edges
    never align (the native highlight's edge is device-pixel-snapped, the tint's not),

@@ -415,6 +415,13 @@ pub fn CodeEditor(
         })
     };
 
+    // The mousedown default — the browser focusing the button — is cancelled: the
+    // textarea would blur, the blur repaints the selection, the repaint rebuilds the
+    // fold layer, and the button under the cursor is replaced between mousedown and
+    // mouseup — the click never lands and the fold would toggle on the *second*
+    // click. The textarea keeps focus, the click lands where it pressed.
+    let on_fold_mousedown = { move |ev: MouseEvent| ev.prevent_default() };
+
     // The fold buttons are painted by the controller, so their clicks are delegated:
     // the layer holds nothing but `button.ce-fold-btn`, each carrying its fold's start
     // line in `data-start`.
@@ -770,7 +777,12 @@ pub fn CodeEditor(
         >
             <div class="ce-lines" node_ref=lines_ref></div>
 
-            <div class="ce-fold-layer" node_ref=fold_layer_ref on:click=on_fold_click></div>
+            <div
+                class="ce-fold-layer"
+                node_ref=fold_layer_ref
+                on:click=on_fold_click
+                on:mousedown=on_fold_mousedown
+            ></div>
 
             <textarea
                 class="ce-textarea"
