@@ -455,10 +455,11 @@ pub fn CodeEditor(
     };
 
     // The textarea's value is the collapsed view: a copy or cut taken from it would
-    // carry the marker lines and drop the hidden lines. Both handlers replace the
-    // clipboard content with the source text of the selection and cancel the default,
-    // which would copy the view text; with nothing collapsed they leave the browser's
-    // default alone.
+    // carry the marker lines and drop the hidden lines. Both handlers always replace the
+    // clipboard content with the source text of the selection and cancel the default —
+    // even with nothing collapsed, where the view is the document: the browser's own
+    // serialization must not reach the clipboard either, since a visual wrap could make
+    // it carry soft-wrap breaks.
     let on_copy = {
         let state = state.clone();
         move |ev: ClipboardEvent| {
@@ -476,7 +477,6 @@ pub fn CodeEditor(
                 let state = state.lock().unwrap();
                 fold::selection_text(&state.model, &state.folds, start as usize, end as usize)
             };
-            let Some(doc) = doc else { return };
             if let Some(data) = ev.clipboard_data() {
                 let _ = data.set_data("text/plain", &doc);
                 ev.prevent_default();
@@ -505,7 +505,7 @@ pub fn CodeEditor(
             if start == end {
                 return;
             }
-            let (Some(doc), Some(next)) = ({
+            let (doc, next) = {
                 let state = state.lock().unwrap();
                 (
                     fold::selection_text(&state.model, &state.folds, start as usize, end as usize),
@@ -516,9 +516,6 @@ pub fn CodeEditor(
                         end as usize,
                     ),
                 )
-            }) else {
-                // Nothing collapsed: the default cut is already correct.
-                return;
             };
             let Some(data) = ev.clipboard_data() else { return };
             let _ = data.set_data("text/plain", &doc);

@@ -334,18 +334,15 @@ pub fn expand(model: &TextModel, folds: &[Fold], view: &str) -> Option<String> {
 /// document line as-is, and each marker line yields the hidden lines of its collapsed
 /// fold, so the clipboard carries source text, never a [`FOLD_MARKER`]. `start` and
 /// `end` are UTF-16 code unit offsets into the view text (the textarea's value, the unit
-/// `selection_start`/`selection_end` report). `None` when nothing is collapsed: the view
-/// then *is* the document and the browser's default copy is already correct.
-pub fn selection_text(
-    model: &TextModel,
-    folds: &[Fold],
-    start: usize,
-    end: usize,
-) -> Option<String> {
-    if !any_collapsed(folds) {
-        return None;
-    }
-    let plan = view_plan(folds, model.line_count())?;
+/// `selection_start`/`selection_end` report). With nothing collapsed the view *is* the
+/// document and the selection's range slices it as-is — the handlers still write this
+/// text themselves, so a visual wrap never lets the browser's serialization (which may
+/// carry soft-wrap breaks) into the clipboard.
+pub fn selection_text(model: &TextModel, folds: &[Fold], start: usize, end: usize) -> String {
+    let plan = match view_plan(folds, model.line_count()) {
+        Some(plan) => plan,
+        None => return utf16_slice(model.text(), start, end).to_owned(),
+    };
 
     // The whole view selected: the document text stands as-is. `project` joins the view
     // lines with `\n`, so the view's UTF-16 length is the content plus the breaks.
@@ -360,7 +357,7 @@ pub fn selection_text(
         .sum::<usize>()
         + breaks.saturating_sub(1);
     if start == 0 && end >= view_len {
-        return Some(model.text().to_owned());
+        return model.text().to_owned();
     }
 
     // Walk the painted view rows in order, in the selection's direction: the slice of
@@ -406,7 +403,7 @@ pub fn selection_text(
         }
         view_off = row_end + 1;
     }
-    Some(out)
+    out
 }
 
 /// Maps a UTF-16 range of the document onto the view. `None` when either end falls
@@ -622,18 +619,19 @@ pub fn remove_view_range(text: &str, start: usize, end: usize) -> String {
 /// lines too — exactly the characters [`selection_text`] puts on the clipboard, which a
 /// plain view splice ([`remove_view_range`]) cannot do: the marker character leaves the
 /// view but the hidden lines were never in it, and the commit funnel would reject the
-/// broken marker structure and revert the whole cut. `None` when nothing is collapsed: the
-/// view *is* the document and the browser's default removal is already correct.
+/// broken marker structure and revert the whole cut. With nothing collapsed the view *is*
+/// the document and the plain splice ([`remove_view_range`]) is the removal — the handler
+/// still runs it itself, so the cut removes exactly what the clipboard carried.
 pub fn remove_view_range_doc(
     model: &TextModel,
     folds: &[Fold],
     start: usize,
     end: usize,
-) -> Option<String> {
-    if !any_collapsed(folds) {
-        return None;
-    }
-    let plan = view_plan(folds, model.line_count())?;
+) -> String {
+    let plan = match view_plan(folds, model.line_count()) {
+        Some(plan) => plan,
+        None => return remove_view_range(model.text(), start, end),
+    };
     let (from, to) = (start.min(end), end.max(start));
     let mut doc_from: Option<usize> = None;
     let mut doc_to = 0usize;
@@ -676,7 +674,7 @@ pub fn remove_view_range_doc(
         view_off = row_end + 1;
     }
     let Some(doc_from) = doc_from else {
-        return Some(model.text().to_owned()); // the selection carries no document text
+        return model.text().to_owned(); // the selection carries no document text
     };
     let text = model.text();
     let from_byte = utf16_to_byte(text, doc_from);
@@ -684,7 +682,7 @@ pub fn remove_view_range_doc(
     let mut out = String::with_capacity(text.len());
     out.push_str(&text[..from_byte]);
     out.push_str(&text[to_byte..]);
-    Some(out)
+    out
 }
 
 /// The closing tag of `line`'s fold — `</a>` — or `None` when the line carries no
@@ -1646,9 +1644,10 @@ mod tests {
         let mut folds = compute(text, "xml");
         assert_eq!(folds_of(&folds), vec![(1, 3)]);
 
-        // Nothing collapsed: the view is the document and the browser's default copy
-        // is already correct.
-        assert!(selection_text(&model, &folds, 0, 10).is_none());
+        // Nothing collapsed: the view is the document and the slice is the clipboard
+        // text — the handler takes it from the model instead of the browser's view
+        // serialization, so a visual wrap never puts soft breaks into it.
+        assert_eq!(selection_text(&model, &folds, 0, 10), "head\n<a>\nm");
 
         folds[0].collapsed = true;
         let view = project(&model, &folds).unwrap();
@@ -1656,17 +1655,17 @@ mod tests {
         let view_len = view.encode_utf16().count();
 
         // Select-all copy: the full document, never the marker.
-        let full = selection_text(&model, &folds, 0, view_len).unwrap();
+        let full = selection_text(&model, &folds, 0, view_len);
         assert_eq!(full, text);
 
         // A selection over the marker line yields the fold's whole source range.
         let marker_at = view.find(FOLD_MARKER).unwrap();
-        let hidden = selection_text(&model, &folds, marker_at, marker_at + 1).unwrap();
+        let hidden = selection_text(&model, &folds, marker_at, marker_at + 1);
         assert_eq!(hidden, "<a>\nmid\n</a>");
         assert!(!hidden.contains(FOLD_MARKER));
 
         // A selection ending inside a line slices that line from the selection's start.
-        assert_eq!(selection_text(&model, &folds, 1, 4).unwrap(), "ead");
+        assert_eq!(selection_text(&model, &folds, 1, 4), "ead");
     }
 
     #[test]
@@ -1681,17 +1680,17 @@ mod tests {
         assert_eq!(view, "abc\ndef\n\u{E000}");
 
         // A selection ending at the start of the next line keeps its trailing `\n`.
-        assert_eq!(selection_text(&model, &folds, 2, 5).unwrap(), "c\nd");
+        assert_eq!(selection_text(&model, &folds, 2, 5), "c\nd");
         // One that starts on the break keeps its leading `\n`.
-        assert_eq!(selection_text(&model, &folds, 3, 7).unwrap(), "\ndef");
+        assert_eq!(selection_text(&model, &folds, 3, 7), "\ndef");
         // A selection of only the break after a line yields just that break.
-        assert_eq!(selection_text(&model, &folds, 7, 8).unwrap(), "\n");
+        assert_eq!(selection_text(&model, &folds, 7, 8), "\n");
         // A selection covering the marker yields the fold's whole source range, and a
         // selection ending on the marker's own break keeps that break.
-        assert_eq!(selection_text(&model, &folds, 8, 9).unwrap(), "<g>\nx\n</g>");
-        assert_eq!(selection_text(&model, &folds, 5, 9).unwrap(), "ef\n<g>\nx\n</g>");
+        assert_eq!(selection_text(&model, &folds, 8, 9), "<g>\nx\n</g>");
+        assert_eq!(selection_text(&model, &folds, 5, 9), "ef\n<g>\nx\n</g>");
         // Reversed offsets select the same span.
-        assert_eq!(selection_text(&model, &folds, 7, 3).unwrap(), "\ndef");
+        assert_eq!(selection_text(&model, &folds, 7, 3), "\ndef");
     }
 
     #[test]
@@ -1706,10 +1705,10 @@ mod tests {
 
         // A selection ending on the line break carries the whole emoji; a start in the
         // middle of the pair, which no caret can reach, snaps forward to the next char.
-        assert_eq!(selection_text(&model, &folds, 0, 3).unwrap(), "\u{1F600}x");
-        assert_eq!(selection_text(&model, &folds, 1, 3).unwrap(), "x");
+        assert_eq!(selection_text(&model, &folds, 0, 3), "\u{1F600}x");
+        assert_eq!(selection_text(&model, &folds, 1, 3), "x");
         // The marker row yields the fold's source lines.
-        assert_eq!(selection_text(&model, &folds, 4, 5).unwrap(), "<g>\ny\n</g>");
+        assert_eq!(selection_text(&model, &folds, 4, 5), "<g>\ny\n</g>");
     }
 
     #[test]
@@ -1734,9 +1733,9 @@ mod tests {
         let mut folds = compute(text, "xml");
         assert_eq!(folds_of(&folds), vec![(1, 3)]);
 
-        // Nothing collapsed: the view is the document and the browser's default removal
-        // is already correct.
-        assert!(remove_view_range_doc(&model, &folds, 0, 10).is_none());
+        // Nothing collapsed: the view is the document and the plain splice removes the
+        // range — the handler runs it itself, so the removal matches the clipboard text.
+        assert_eq!(remove_view_range_doc(&model, &folds, 0, 10), "id\n</a>\ntail");
 
         folds[0].collapsed = true;
         // View: `head\n\u{E000}\ntail` — the marker sits at view offset 5, `tail` at 7.
@@ -1745,29 +1744,29 @@ mod tests {
 
         // A selection over the marker line alone removes the fold's whole document range
         // — the very text the clipboard got — and leaves the surrounding breaks standing.
-        let clip = selection_text(&model, &folds, 5, 6).unwrap();
+        let clip = selection_text(&model, &folds, 5, 6);
         assert_eq!(clip, "<a>\nmid\n</a>");
-        let removed = remove_view_range_doc(&model, &folds, 5, 6).unwrap();
+        let removed = remove_view_range_doc(&model, &folds, 5, 6);
         assert_eq!(removed, "head\n\ntail");
         assert_eq!(utf16_slice(text, 5, 17), clip); // the cut document span == the clipboard
 
         // The selection over the marker and its break takes the break with it.
-        assert_eq!(selection_text(&model, &folds, 5, 7).unwrap(), "<a>\nmid\n</a>\n");
-        assert_eq!(remove_view_range_doc(&model, &folds, 5, 7).unwrap(), "head\ntail");
+        assert_eq!(selection_text(&model, &folds, 5, 7), "<a>\nmid\n</a>\n");
+        assert_eq!(remove_view_range_doc(&model, &folds, 5, 7), "head\ntail");
 
         // A selection spanning from inside `head` across the marker into `tail` removes
         // one contiguous document range.
-        assert_eq!(remove_view_range_doc(&model, &folds, 2, 9).unwrap(), "heil");
+        assert_eq!(remove_view_range_doc(&model, &folds, 2, 9), "heil");
 
         // Select-all removes the whole document.
         let view_len = view.encode_utf16().count();
-        assert_eq!(remove_view_range_doc(&model, &folds, 0, view_len).unwrap(), "");
+        assert_eq!(remove_view_range_doc(&model, &folds, 0, view_len), "");
 
         // A selection inside one line leaves the fold and its hidden lines untouched.
-        assert_eq!(remove_view_range_doc(&model, &folds, 1, 4).unwrap(), "h\n<a>\nmid\n</a>\ntail");
+        assert_eq!(remove_view_range_doc(&model, &folds, 1, 4), "h\n<a>\nmid\n</a>\ntail");
 
         // Reversed offsets remove the same span.
-        assert_eq!(remove_view_range_doc(&model, &folds, 6, 5).unwrap(), "head\n\ntail");
+        assert_eq!(remove_view_range_doc(&model, &folds, 6, 5), "head\n\ntail");
     }
 
     #[test]
@@ -1780,10 +1779,35 @@ mod tests {
         // The emoji is two UTF-16 units, so the marker row sits at view offset 4 and the
         // fold's document range starts at 4, past the wide line and its break.
         assert_eq!(project(&model, &folds).unwrap(), "\u{1F600}x\n\u{E000}");
-        assert_eq!(remove_view_range_doc(&model, &folds, 4, 5).unwrap(), "\u{1F600}x\n");
+        assert_eq!(remove_view_range_doc(&model, &folds, 4, 5), "\u{1F600}x\n");
         // A cut starting inside the wide pair never splits it: it starts at the next
         // char boundary, so the pair stands and `x` goes.
-        assert_eq!(remove_view_range_doc(&model, &folds, 1, 3).unwrap(), "\u{1F600}\n<g>\ny\n</g>");
+        assert_eq!(remove_view_range_doc(&model, &folds, 1, 3), "\u{1F600}\n<g>\ny\n</g>");
+    }
+
+    #[test]
+    fn copy_and_cut_ignore_the_visual_wrap_and_the_document_stands() {
+        // A long line the wrap mode breaks visually: the clipboard text is the source
+        // slice — one line, no soft break the browser's serialization could add — and
+        // the cut removes exactly the source range.
+        let line = "abcdefghij".repeat(50);
+        let model = TextModel::new(&line);
+        let folds = compute(&line, "xml");
+        assert!(!any_collapsed(&folds));
+
+        assert_eq!(selection_text(&model, &folds, 0, 100), "abcdefghij".repeat(10));
+        assert_eq!(selection_text(&model, &folds, 10, 30), "abcdefghij".repeat(2));
+        // Reversed offsets select the same span.
+        assert_eq!(selection_text(&model, &folds, 30, 10), "abcdefghij".repeat(2));
+        // The cut removes exactly the range the clipboard carried.
+        assert_eq!(remove_view_range_doc(&model, &folds, 10, 30), remove_view_range(&line, 10, 30));
+
+        // Surrogate pairs count as two units and are never split without folds either.
+        let wide = "a\u{1F600}bc";
+        let wide_model = TextModel::new(wide);
+        let wide_folds = compute(wide, "xml");
+        assert_eq!(selection_text(&wide_model, &wide_folds, 1, 3), "\u{1F600}");
+        assert_eq!(remove_view_range_doc(&wide_model, &wide_folds, 1, 3), "abc");
     }
 
     #[test]
@@ -1800,9 +1824,9 @@ mod tests {
 
         // Cut the first marker and the break after it: the clipboard carries the first
         // fold's source lines, and the document loses them — the second fold stands.
-        let clip = selection_text(&model, &folds, 0, 2).unwrap();
+        let clip = selection_text(&model, &folds, 0, 2);
         assert_eq!(clip, "<a>\nx\n</a>\n");
-        let next = remove_view_range_doc(&model, &folds, 0, 2).unwrap();
+        let next = remove_view_range_doc(&model, &folds, 0, 2);
         assert_eq!(next, "<b>\ny\n</b>");
 
         // The commit funnel accepts the cut: the shifted second fold stays collapsed and
