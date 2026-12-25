@@ -1,57 +1,60 @@
 # AGENTS.md
 
-Leptos 0.8 + Axum + Tauri workspace, Rust edition 2024.
+Leptos 0.8 (CSR only, no SSR) + Axum + Tauri v2 workspace, Rust edition 2024.
 
-## Layout
+## Mandatory Agent Workflow (Quality Gate)
 
-- `app/` — native Rust UI (Leptos components, domain pages, i18n); the code editor is native Rust under `app/src/components/ui/code_editor/`. Routes live in `app/src/app.rs`.
-- `frontend/` — WASM entrypoint only: `hydrate()` mounts `app::app::App`.
-- `server/` — Axum server, REST/file APIs, static shell. `db` feature is on by default.
-- `model/` — DTOs/constants shared by `app` and `server`.
-- `src-tauri/` — desktop shell; embeds `server` with `default-features = false`.
+1. **Verify after every change:** Never finish a task with compiler errors or failing tests. Run the targeted checks for every crate you touched:
+   - `model/`: `cargo check -p model && cargo test -p model`
+   - `app/`: `cargo check -p app --target wasm32-unknown-unknown && cargo test -p app --lib`
+   - `server/`: `cargo check -p server` (and `cargo check -p server --no-default-features` if touching `server/src/app_router/` or share-file routes)
+   - `frontend/`: `cargo check -p frontend --target wasm32-unknown-unknown`
+   - `src-tauri/`: `cargo check -p src-tauri` (only if Tauri files were modified)
+2. **Format only touched files:** Never run `cargo fmt --all` (the repo is not fmt-clean and stable rustfmt ignores unstable options in `rustfmt.toml`). Run `rustfmt <changed_file.rs>` only on files you edited.
+3. **Minimal diffs:** Change 1–2 files per step. Never run long-lived watch servers (`just watch`, `just tauri-dev`, `cargo leptos watch`) inside agent tool calls — they hang until timeout.
+4. **Error handling:** Avoid `.unwrap()` / `.expect()` in new production code unless matching an existing invariant (like `DATABASE_URL` pool access); propagate errors with `?`.
 
-No SSR: `server/src/app_router/index_router.rs` returns a static loading shell and the client mounts the app. Do not add `#[server]` code expecting SSR/hydration.
+## Workspace Layout
 
-## Setup
+- `app/` — UI components, domain pages, i18n (`app/locales/{en,ru}.json`). Native Rust code editor lives in `app/src/components/ui/code_editor/`. Routes live in `app/src/app.rs`.
+- `frontend/` — WASM entrypoint only (`hydrate()` mounts `app::app::App`).
+- `server/` — Axum server, REST/file APIs, static shell (`server/src/app_router/index_router.rs`). Default feature `db` enables SQLx/Postgres/SQLite pool.
+- `model/` — Shared DTOs, constants, template scanner (`model/src/global_vars.rs`), and `model/tests/route_parity.rs`.
+- `src-tauri/` — Desktop wrapper; embeds `server` with `default-features = false`.
 
-- `rustup target add wasm32-unknown-unknown`
-- `cargo install cargo-leptos --version 0.3.11` (version pinned by CI)
-- `cargo install just`
-- Desktop: `cargo install tauri-cli`, plus the Linux webkit deps listed in `.github/workflows/release.yml`; `just` recipes read `~/.tauri/dev-tools.key`.
-- Tests: `cargo test -p model` and `cargo test -p app --lib` (the code editor's pure logic — folding, search, highlights, syntax — has unit tests there; the DOM side has none).
+## Architecture & Coding Rules
 
-## Commands
+- **No SSR / No `#[server]`:** `index_router.rs` serves a static loading shell; the client mounts via WASM. Never add `#[server]` functions or SSR-only assumptions.
+- **Adding a new page requires 3 edits (enforced by `model/tests/route_parity.rs`):**
+  1. Module under `app/src/domain/`
+  2. Route in `app/src/app.rs`
+  3. Path in `leptos_paths` inside `server/src/app_router/build_app_router.rs` (missing this breaks direct URL loads/refreshes with 404).
+- **i18n:** Add every new UI string to **both** `app/locales/en.json` and `app/locales/ru.json` (`en` is default; `app/build.rs` generates code at compile time).
+- **Styling (Tailwind v4 in `style/tailwind.css`):**
+  - Use semantic theme tokens (`bg-surface`, `text-ink`, `border-line`, `bg-surface-alt`) defined via `@theme inline` (`:root` for light, `html.dark`/`html[data-theme="dark"]` for dark).
+  - Never hardcode Tailwind palette colours with `dark:` variants.
+  - Global element styles belong in `@layer base` inside `style/tailwind.css`.
+- **REST Client & HTML Previews:** All external requests must go through `/rest_client_send` and the proxy middleware. Never replace this with direct browser `fetch`.
+- **Database Migrations (`server/migrations/`):** Embedded at compile time via `sqlx::migrate!("./migrations")` in `server/src/db/mod.rs`. Every migration **must** be idempotent (`IF NOT EXISTS`) because legacy DBs lack `_sqlx_migrations` entries and re-run all files. Adding a `.sql` file requires rebuilding `server`.
+- **Feature parity (`db` vs `--no-default-features`):** With `db` enabled, missing `DATABASE_URL` panics on share-file routes (`.expect("No db pool")`). Without `db` (used by `src-tauri`), share-file routes proxy to `DEVTOOLS_REMOTE_SERVER_URL` (default `https://dev-tools-rust.vercel.app`). Keep both feature configurations compiling.
 
-- Web dev: `just watch` (wraps `cargo leptos watch` with `LEPTOS_TAILWIND_VERSION=v4.3.3`) → `http://127.0.0.1:3000` (live reload on `3001`).
-- Desktop dev: `just tauri-dev` (Tauri runs `cargo leptos watch`).
-- Desktop release bundle: `just build`.
-- Frontend-only release: `cargo leptos build --frontend-only --release`.
-- Focused checks: `cargo check -p server`, `cargo check -p app --target wasm32-unknown-unknown`, `cargo check -p model`.
-- `cargo test -p model` covers the template scanner in `model/src/global_vars.rs`, the updater DTOs, and `model/tests/route_parity.rs` (app routes vs `leptos_paths`). The app itself has no browser/DOM test suite, but `cargo test -p app --lib` runs the code editor's pure-logic unit tests (folds, search, highlights, syntax).
+## Dev, Build & CI Reference
 
-## Server / environment
-
-- `server` loads `.env` then `.env.{APP_ENV}` (default `dev`); both are gitignored. `.env.{APP_ENV}` overrides.
-- `DATABASE_URL` is optional at startup, but with the default `db` feature the share-file handlers call `.expect("No db pool")` and panic without it.
-- Migrations run automatically at startup via `sqlx::migrate!("./migrations")` in `server/src/db/mod.rs`; they are embedded at compile time, so a new `.sql` file needs a rebuild. They must be idempotent (`IF NOT EXISTS`), because databases where `01_share_files_create.sql` was applied manually have no `_sqlx_migrations` row and will run every file again.
-- Without a DB, build `server` with `--no-default-features` (as `src-tauri` does); share-file routes then proxy to `DEVTOOLS_REMOTE_SERVER_URL` (default `https://dev-tools-rust.vercel.app`).
-- Other env: `RUST_LOG`, `RC_MAX_CONTENT_LENGTH`, `REST_CLIENT_PROXY_ALLOW_IPS` (comma-separated IPs; `--rc-preview-proxy-local` adds `127.0.0.1`).
-- CLI: `--addr`, `--database-url`, `--remote-server-url`, `--rc-preview-proxy-local`. Desktop CLI: `--port` (default `3005`), `--remote-server-url`, `--no-start-server`.
-
-## Gotchas
-
-- Adding a page requires three edits: module under `app/src/domain/`, route in `app/src/app.rs`, and the path in `leptos_paths` in `server/src/app_router/build_app_router.rs` (otherwise direct navigation/refresh 404s).
-- Add strings to both `app/locales/en.json` and `app/locales/ru.json`; `app/build.rs` generates i18n code at build time (`en` is default).
-- REST client requests are proxied through `/rest_client_send`; HTML previews go through the proxy middleware. Do not switch to direct browser fetch.
-- `index_router` caches the rendered shell in a process-wide `RwLock`; restart the server after editing it.
-- cargo-leptos 0.3.10–0.3.13 hangs on Ctrl+C while its reload task is probing the reload port (timeout-less `TcpStream::connect`, which stalls ~2 min here because SYNs to closed loopback ports are dropped); after the probe it subscribes to the shutdown broadcast too late and hangs forever holding the reload port, so the next run fails with `Reload TCP port ... already in use`. Use `just watch`, which SIGKILLs stragglers; for a bare `cargo leptos watch`, kill the leftover `cargo-leptos`/`target/debug/server` processes by hand.
-- Tailwind v4 input is `style/tailwind.css`; `cargo leptos` needs `LEPTOS_TAILWIND_VERSION` to fetch the pinned CLI.
-- Theme colours are CSS variables in `style/tailwind.css`: `:root` is the light palette, `html.dark`/`html[data-theme="dark"]` the dark one, mapped to utilities through `@theme inline`. Components ask for semantic names (`bg-surface`, `text-ink`, `border-line`, `bg-surface-alt`), never for a Tailwind colour plus a `dark:` twin; global element styling (body, form controls, placeholder, scrollbar, selection) lives in the `@layer base` block there too.
-- `cargo fmt --all` rewrites many untouched files (the repo is not fmt-clean) and stable rustfmt ignores the unstable options in `rustfmt.toml`. Format only files you changed.
-- Release is triggered by pushing a `v*` tag (or `workflow_dispatch`); `.github/workflows/release.yml` builds four draft releases, then a `publish` job assembles `latest.json` from the uploaded `.sig` assets and publishes. App version is `[workspace.package] version` in root `Cargo.toml` and must equal the tag; `just github-release <version>` tags `v<version>` and force-pushes (a bare version tag never triggers the workflow).
-- Until the `publish` job runs the release is a draft, and GitHub's `releases/tags/<tag>` API hides drafts: list assets with `gh release view --json assets` and use each `apiUrl` in the manifest.
-- Every `release.yml` step that uses bash syntax needs `shell: bash`; Windows runners default to pwsh, so `$VAR=$(...)` fails there.
-- Localized update notes come from `release-notes.json` (root): `{"<version>": {"en": "...", "ru": "..."}}`. Without an entry the banner shows the English release body to every locale.
-- macOS needs `--bundles app,dmg`: `targets: "all"` alone keeps only the dmg and deletes the `.app`, so no `*.app.tar.gz` updater artifact exists.
-- `.github/workflows/ci.yml` runs the checks, `cargo test -p model`, `cargo test -p app --lib`, `actionlint`, and a scheduled verify of the live updater endpoint.
-- CI signs the updater artifacts with the repo secret `TAURI_SIGNING_PRIVATE_KEY`, the same unencrypted key `just build` reads from `~/.tauri/dev-tools.key`; there is no password secret.
+- **Prerequisites:** `wasm32-unknown-unknown` target, `cargo-leptos` `0.3.11` (CI-pinned), `just`, `tauri-cli` (plus Linux WebKit deps from `.github/workflows/release.yml` for desktop).
+- **Dev commands (for human terminal, not agent):**
+  - Web dev: `just watch` (`LEPTOS_TAILWIND_VERSION=v4.3.3` → `http://127.0.0.1:3000`, live reload `3001`). Prefer `just watch` over bare `cargo leptos watch` because `cargo-leptos` `0.3.10–0.3.13` hangs on `Ctrl+C` holding the reload port; `just watch` SIGKILLs stragglers.
+  - Desktop dev: `just tauri-dev`.
+  - Frontend-only build check: `cargo leptos build --frontend-only --release`.
+  - Desktop release bundle: `just build` (reads `~/.tauri/dev-tools.key`).
+- **Environment & CLI:**
+  - `server` loads `.env` then `.env.{APP_ENV}` (default `dev`, gitignored).
+  - Env vars: `DATABASE_URL`, `DEVTOOLS_REMOTE_SERVER_URL`, `RUST_LOG`, `RC_MAX_CONTENT_LENGTH`, `REST_CLIENT_PROXY_ALLOW_IPS`.
+  - Server CLI: `--addr`, `--database-url`, `--remote-server-url`, `--rc-preview-proxy-local`. Desktop CLI: `--port` (default `3005`), `--remote-server-url`, `--no-start-server`.
+  - `index_router` caches the HTML shell in a process-wide `RwLock` (requires server restart after edits).
+- **CI & Releases (`.github/workflows/ci.yml`, `.github/workflows/release.yml`):**
+  - CI runs checks, `cargo test -p model`, `cargo test -p app --lib`, `actionlint`, and a scheduled updater check.
+  - Releases trigger on `v*` tags (`just github-release <version>` — version must match `[workspace.package] version` in root `Cargo.toml`).
+  - Always set `shell: bash` on workflow steps using bash syntax (Windows runners default to `pwsh`).
+  - macOS builds require `--bundles app,dmg` so `*.app.tar.gz` updater artifacts are preserved.
+  - Draft release assets are invisible to `releases/tags/<tag>`; query them via `gh release view --json assets`.
+  - Add localized release notes to root `release-notes.json` (`{"<version>": {"en": "...", "ru": "..."}}`).
