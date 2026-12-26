@@ -4,16 +4,18 @@ use axum::{
     extract::{Request, State},
     response::IntoResponse,
 };
-use http::{HeaderValue, StatusCode};
-use model::share_file::{
-    share_file_info_dto::ShareFileInfoDto, share_file_server::ShareFileServerDto,
-};
+use http::HeaderValue;
 #[cfg(feature = "db")]
 use model::share_file::share_file_retention::{
     DEFAULT_RETENTION, normalize_retention, retention_days,
 };
+use model::share_file::{
+    share_file_info_dto::ShareFileInfoDto, share_file_server::ShareFileServerDto,
+};
 use nanoid::nanoid;
 
+#[cfg(feature = "db")]
+use crate::common::dev_utils::build_content_disposition;
 use crate::common::{
     app_error::AppError,
     app_state::AppState,
@@ -22,11 +24,14 @@ use crate::common::{
     image_utils::{convert_image_data_to_jpg, create_image_thumbnail},
     net_utils::get_local_addrs,
 };
-#[cfg(feature = "db")]
-use crate::common::dev_utils::build_content_disposition;
 
 pub const DEFAULT_CONTENT_TYPE: &str = "application/octet-stream";
 pub const MIME_IMAGE_JPG: &str = "image/jpeg";
+
+/// Upper bound for buffering the remote `/share_file_info` JSON in no-db mode;
+/// the DTO is tiny, so 1 MiB is far above any legitimate response.
+#[cfg(not(feature = "db"))]
+const SHARE_FILE_INFO_MAX_BODY_SIZE: usize = 1024 * 1024;
 
 pub struct ShareFileUploadData {
     pub file_data: Vec<u8>,
@@ -152,10 +157,9 @@ pub async fn share_file_download(
             Ok((headers, vec![]).into_response())
         }
     } else {
-        let share_file =
-            crate::db::share_files_db::get_share_file_from_db(external_id, &pool)
-                .await?
-                .ok_or(AppError::NotFound("Not found file".to_owned()))?;
+        let share_file = crate::db::share_files_db::get_share_file_from_db(external_id, &pool)
+            .await?
+            .ok_or(AppError::NotFound("Not found file".to_owned()))?;
 
         let mut mime_type = share_file.mime_type;
         if mime_type.is_empty() {
@@ -200,16 +204,25 @@ pub async fn share_file_info(
     let params = extract_uri_query_params(request.uri());
     let external_id =
         params.get("id").ok_or(AppError::BadRequest("parameter 'id' is empty".to_owned()))?;
+
+    Ok(Json(share_file_info_from_db(external_id, &pool).await?))
+}
+
+#[cfg(feature = "db")]
+async fn share_file_info_from_db(
+    external_id: &str,
+    pool: &crate::db::DbPool,
+) -> Result<ShareFileInfoDto, AppError> {
     if let Some(share_file_info) =
-        crate::db::share_files_db::get_share_file_info_from_db(external_id, &pool).await?
+        crate::db::share_files_db::get_share_file_info_from_db(external_id, pool).await?
     {
         let is_image = is_mime_image(&share_file_info.mime_type);
-        Ok(Json(ShareFileInfoDto::new(
+        Ok(ShareFileInfoDto::new(
             share_file_info.file_name,
             share_file_info.mime_type,
             is_image,
             share_file_info.file_size,
-        )))
+        ))
     } else {
         Err(AppError::NotFound("Not found file".to_owned()))
     }
@@ -257,24 +270,46 @@ pub async fn share_file_info_ex_handler(
     let local =
         params.get("local").map(|v| v.parse::<bool>().ok()).unwrap_or_default().unwrap_or_default();
 
-    let site_addr = app_state.leptos_options.site_addr;
+    if local {
+        return Ok(Json(crate::app_router::share_local_file_router::share_local_file_info_data(
+            id,
+        )?));
+    }
 
-    let srv_name = if local { "share_local_file_info" } else { "share_file_info" };
+    Ok(Json(share_file_info_remote(app_state, id).await?))
+}
 
-    let response =
-        reqwest::get(&format!(
-            "http://127.0.0.1:{}/{}?id={}",
-            site_addr.port(),
-            srv_name,
-            urlencoding::encode(id)
-        ))
-            .await?;
+/// `share_file_info_ex` used to self-request `127.0.0.1` over HTTP, which built a
+/// default reqwest client (and its TLS verifier) even for a loopback URL. Resolve the
+/// info in-process instead: the DB in `db` mode, the remote server without `db`.
+#[cfg(feature = "db")]
+async fn share_file_info_remote(
+    app_state: AppState,
+    external_id: &str,
+) -> Result<ShareFileInfoDto, AppError> {
+    let pool = app_state.pool.expect("No db pool");
+    share_file_info_from_db(external_id, &pool).await
+}
 
-    if response.status().is_success() {
-        Ok(Json(response.json::<ShareFileInfoDto>().await?))
-    } else if response.status() == StatusCode::NOT_FOUND {
-        Err(AppError::NotFound(response.text().await?))?
+#[cfg(not(feature = "db"))]
+async fn share_file_info_remote(
+    app_state: AppState,
+    external_id: &str,
+) -> Result<ShareFileInfoDto, AppError> {
+    let request = Request::builder()
+        .method(http::Method::GET)
+        .uri(format!("/share_file_info?id={}", urlencoding::encode(external_id)))
+        .body(axum::body::Body::empty())?;
+
+    let response = crate::app_router::proxy_request_to_remote(request, app_state).await?;
+    let status = response.status();
+    let body = to_bytes(response.into_body(), SHARE_FILE_INFO_MAX_BODY_SIZE).await?;
+
+    if status.is_success() {
+        Ok(serde_json::from_slice(&body)?)
+    } else if status == http::StatusCode::NOT_FOUND {
+        Err(AppError::NotFound(String::from_utf8_lossy(&body).into_owned()))?
     } else {
-        Err(AppError::SystemError(response.text().await?))?
+        Err(AppError::SystemError(String::from_utf8_lossy(&body).into_owned()))?
     }
 }
