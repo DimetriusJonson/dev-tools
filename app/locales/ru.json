@@ -46,6 +46,7 @@
     "share_file_retention_3d": "3 дня",
     "share_file_retention_7d": "7 дней",
     "share_file_retention_always": "Всегда",
+    "share_file_remove_on_download_label": "Разрешить скачать и удалить",
     "share_file_content_placeholder": "Вставьте содержимое сюда…",
     "share_file_upload_success":"Файл загружен!",
     "share_file_upload_exceed_file_size":"Файл слишком большой для облака!",

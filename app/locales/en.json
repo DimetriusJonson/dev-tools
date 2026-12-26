@@ -47,6 +47,7 @@
     "share_file_retention_3d": "3 days",
     "share_file_retention_7d": "7 days",
     "share_file_retention_always": "Always",
+    "share_file_remove_on_download_label": "Allow download and remove",
     "share_file_content_placeholder": "Paste the content here…",
     "share_file_upload_success":"File uploaded!",
     "share_file_upload_exceed_file_size":"File too big for cloud!",

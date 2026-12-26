@@ -17,6 +17,7 @@ use crate::common::ui_utils::{copy_to_clipboard, is_dev_tools_site};
 use crate::components::layout::message_banner::{Messages, show_error, show_info};
 use crate::components::layout::tabs::{TabItem, Tabs};
 use crate::components::ui::button::{Button, ButtonWidth};
+use crate::components::ui::checkbox_with_label::CheckboxWithLabel;
 use crate::components::ui::code_editor::{
     CodeEditor, READ_ONLY_PLAIN_BYTE_THRESHOLD, READ_ONLY_PLAIN_LINE_THRESHOLD,
 };
@@ -62,11 +63,17 @@ pub fn ShareFileUploadPage() -> impl IntoView {
     let (qr_code_svg, set_qr_code_svg) = signal("".to_owned());
     // The retention picked on the last visit, normalized so a stale or hand-edited
     // LocalStorage value can never ask the server for an unknown lifetime.
-    let retention = RwSignal::new(normalize_retention(&get_local_store_value(
-        RETENTION_STORE_KEY,
-        DEFAULT_RETENTION.to_owned(),
-    ))
-    .to_owned());
+    let retention = RwSignal::new(
+        normalize_retention(&get_local_store_value(
+            RETENTION_STORE_KEY,
+            DEFAULT_RETENTION.to_owned(),
+        ))
+        .to_owned(),
+    );
+    // Whether the recipient may download the file and remove it in one step. Off by
+    // default: only an explicit checkbox on the upload grants the removal, so the
+    // "Download and remove" button stays hidden on the view page otherwise.
+    let remove_on_download = RwSignal::new(false);
 
     let upload_success_memo =
         Memo::new(move |_| t_string!(i18n, share_file_upload_success).to_owned());
@@ -123,6 +130,7 @@ pub fn ShareFileUploadPage() -> impl IntoView {
                 set_shared_url,
                 custom_server.get(),
                 retention.get_untracked(),
+                remove_on_download.get_untracked(),
                 move |upload_result| match upload_result {
                     UploadResult::Success => {
                         selected_file.set(None);
@@ -160,6 +168,7 @@ pub fn ShareFileUploadPage() -> impl IntoView {
             set_shared_url,
             custom_server.get(),
             retention.get_untracked(),
+            remove_on_download.get_untracked(),
             move |upload_result| match upload_result {
                 UploadResult::Success => {
                     show_info(upload_success_memo.get_untracked(), messages);
@@ -189,8 +198,10 @@ pub fn ShareFileUploadPage() -> impl IntoView {
                     Ok(servers) => {
                         let mut result = Vec::new();
                         for server in servers {
-                            result
-                                .push((Some(server.url().to_owned()), server.description().to_owned()));
+                            result.push((
+                                Some(server.url().to_owned()),
+                                server.description().to_owned(),
+                            ));
                         }
                         result
                     }
@@ -224,35 +235,42 @@ pub fn ShareFileUploadPage() -> impl IntoView {
                         set_tab_selected=set_tab_selected
                     />
 
-                    <div class="w-44 shrink-0"
+                    <div class="flex items-center gap-3"
                         class:hidden=move || !shared_url.get().is_empty()>
-                        <SelectInput
-                            name={"retention".to_owned()}
-                            class_name="w-full".to_owned()
-                            text_size=SelectTextSize::Base
-                            value=retention.read_only()
-                            set_value=retention.write_only()
-                            label=move || t_string!(i18n, share_file_retention_label).to_owned()
-                            not_selected_text=move || "".to_owned()
-                            options=move || {
-                                let mut options = vec![
-                                    (Some("1d".to_owned()), t_string!(i18n, share_file_retention_1d).to_owned()),
-                                    (Some("3d".to_owned()), t_string!(i18n, share_file_retention_3d).to_owned()),
-                                    (Some("7d".to_owned()), t_string!(i18n, share_file_retention_7d).to_owned()),
-                                ];
-                                // "Don't store" and "Always" only make sense on a self-hosted
-                                // instance; the public dev-tools site keeps the plain day options.
-                                if !is_dev_tools_site() {
-                                    options.push((Some("none".to_owned()), t_string!(i18n, share_file_retention_none).to_owned()));
-                                    options.push((Some("always".to_owned()), t_string!(i18n, share_file_retention_always).to_owned()));
-                                }
-                                options
-                            }
-                            on_change=move |value: String| {
-                                let normalized = normalize_retention(&value).to_owned();
-                                set_local_store_value(RETENTION_STORE_KEY, &normalized);
-                            }
+                        <CheckboxWithLabel
+                            name="remove_on_download".to_owned()
+                            value=remove_on_download
+                            label=move || t_string!(i18n, share_file_remove_on_download_label).to_owned()
                         />
+                        <div class="w-44 shrink-0">
+                            <SelectInput
+                                name={"retention".to_owned()}
+                                class_name="w-full".to_owned()
+                                text_size=SelectTextSize::Base
+                                value=retention.read_only()
+                                set_value=retention.write_only()
+                                label=move || t_string!(i18n, share_file_retention_label).to_owned()
+                                not_selected_text=move || "".to_owned()
+                                options=move || {
+                                    let mut options = vec![
+                                        (Some("1d".to_owned()), t_string!(i18n, share_file_retention_1d).to_owned()),
+                                        (Some("3d".to_owned()), t_string!(i18n, share_file_retention_3d).to_owned()),
+                                        (Some("7d".to_owned()), t_string!(i18n, share_file_retention_7d).to_owned()),
+                                    ];
+                                    // "Don't store" and "Always" only make sense on a self-hosted
+                                    // instance; the public dev-tools site keeps the plain day options.
+                                    if !is_dev_tools_site() {
+                                        options.push((Some("none".to_owned()), t_string!(i18n, share_file_retention_none).to_owned()));
+                                        options.push((Some("always".to_owned()), t_string!(i18n, share_file_retention_always).to_owned()));
+                                    }
+                                    options
+                                }
+                                on_change=move |value: String| {
+                                    let normalized = normalize_retention(&value).to_owned();
+                                    set_local_store_value(RETENTION_STORE_KEY, &normalized);
+                                }
+                            />
+                        </div>
                     </div>
                 </div>
 
@@ -262,7 +280,7 @@ pub fn ShareFileUploadPage() -> impl IntoView {
                             class:hidden=move || !shared_url.get().is_empty()>
                             <DragFile
                                 on_drop_file=move |file| {
-                                    upload_file(UploadParams::File(file), set_in_progress, set_shared_url, custom_server.get(), retention.get_untracked(), move |upload_result| {
+                                    upload_file(UploadParams::File(file), set_in_progress, set_shared_url, custom_server.get(), retention.get_untracked(), remove_on_download.get_untracked(), move |upload_result| {
                                         match upload_result {
                                             UploadResult::Success => {
                                                 selected_file.set(None);
@@ -448,6 +466,7 @@ fn upload_file(
     set_shared_url: WriteSignal<String>,
     custom_server_url: String,
     retention: String,
+    remove_on_download: bool,
     callback: impl Fn(UploadResult) + Send + Sync + 'static,
 ) {
     spawn_local(async move {
@@ -469,6 +488,7 @@ fn upload_file(
                         .query([
                             ("file_name", file.name()),
                             ("retention", retention.clone()),
+                            ("remove_on_download", remove_on_download.to_string()),
                         ])
                         .body(&file)
                 } else {
@@ -481,7 +501,11 @@ fn upload_file(
                 if text.len() <= max_file_size {
                     Request::post(service_name)
                         .header("content-type", get_media_content_type(&media_type))
-                        .query([("file_name", file_name), ("retention", retention.clone())])
+                        .query([
+                            ("file_name", file_name),
+                            ("retention", retention.clone()),
+                            ("remove_on_download", remove_on_download.to_string()),
+                        ])
                         .body(&text)
                 } else {
                     set_in_progress.set(false);

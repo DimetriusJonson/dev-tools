@@ -64,6 +64,13 @@ pub async fn share_file_upload(
         .map(|value| normalize_retention(value))
         .unwrap_or(DEFAULT_RETENTION);
 
+    // The recipient may only remove the file when the uploader checked the matching
+    // checkbox on /share; anything else (a missing or unparseable value) stays false.
+    let remove_on_download = params
+        .get("remove_on_download")
+        .and_then(|value| value.parse::<bool>().ok())
+        .unwrap_or(false);
+
     crate::db::share_files_db::create_share_file_in_db(
         &prepared_data.external_id,
         file_name,
@@ -71,6 +78,7 @@ pub async fn share_file_upload(
         prepared_data.file_data,
         prepared_data.image_thumbnail,
         retention_days(retention),
+        remove_on_download,
         &pool,
     )
     .await?;
@@ -161,6 +169,14 @@ pub async fn share_file_download(
             .await?
             .ok_or(AppError::NotFound("Not found file".to_owned()))?;
 
+        // Removal is only allowed when the uploader checked the matching checkbox;
+        // a hand-built `remove=true` URL must not delete someone else's file.
+        if remove && !share_file.remove_on_download {
+            return Err(AppError::BadRequest(
+                "This file is not allowed to be removed after download".to_owned(),
+            ));
+        }
+
         let mut mime_type = share_file.mime_type;
         if mime_type.is_empty() {
             mime_type = DEFAULT_CONTENT_TYPE.to_owned();
@@ -222,6 +238,7 @@ async fn share_file_info_from_db(
             share_file_info.mime_type,
             is_image,
             share_file_info.file_size,
+            share_file_info.remove_on_download,
         ))
     } else {
         Err(AppError::NotFound("Not found file".to_owned()))

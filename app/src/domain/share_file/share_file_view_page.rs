@@ -99,6 +99,9 @@ pub fn ShareFileViewPage() -> impl IntoView {
                     let download_srv_name = if local() {"share_local_file_download"} else {"share_file_download"};
                     let dowload_url = format!("/{}?id={}", download_srv_name, id());
 
+                    // The removal button appears only when the uploader checked the matching
+                    // checkbox on /share; every other link keeps the plain download only.
+                    let can_remove = info.remove_on_download();
                     let dowload_and_remove_url = format!("/{}?id={}&remove=true", download_srv_name, id());
 
                     let panel_name = file_name.clone();
@@ -113,49 +116,11 @@ pub fn ShareFileViewPage() -> impl IntoView {
                         set_code_lang.set("".to_owned());
                     }
 
-                    view! {
-                        <section class="flex items-center justify-center rounded-2xl border border-line bg-surface p-6 shadow-panel"
-                            class:hidden=move || !is_image
-                        >
-                            <img class="max-h-[60dvh] max-w-full object-contain"
-                                src={format!("/{}?id={}&thumbnail=true", download_srv_name, id())}
-                                alt={alt_name.clone()}/>
-                        </section>
-
-                        <section class="flex min-h-0 h-[35dvh] flex-1 flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-panel md:h-[78dvh]"
-                            class:hidden=move || code_lang.read_untracked().is_empty()
-                        >
-                            <div class="flex h-12 shrink-0 items-center gap-2 px-4 text-xs font-semibold text-ink-muted">
-                                <span class="rounded-full bg-secondary px-2.5 py-1 uppercase text-secondary-ink">
-                                    {move || code_lang.get()}
-                                </span>
-                                <span class="truncate">{panel_name.clone()}</span>
-                                <span>{"\u{00b7}"}</span>
-                                <span>{size_text.clone()}</span>
-                                <Show when=move || text_loading.get()>
-                                    <svg class="animate-spin [animation-duration:500ms] h-3.5 w-3.5 shrink-0" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                                    </svg>
-                                    <span class="shrink-0">{t_string!(i18n, loading_progress)}</span>
-                                </Show>
-                            </div>
-                            <div class="min-h-0 flex-1">
-                                <CodeEditor
-                                    element_id="text-code-editor".to_owned()
-                                    class_name="h-full".to_owned()
-                                    lang=code_lang
-                                    value=text
-                                    set_value=set_text
-                                    read_only=true
-                                />
-                            </div>
-                        </section>
-
-                        <div class="flex flex-wrap items-center justify-center gap-2">
-                            <ButtonLink label=move || t_display!(i18n, share_file_view_download_file, file_name = file_name.to_owned()).to_string() href={dowload_url.to_owned()} button_width=ButtonLinkWidth::Auto
-                                color=move || ButtonLinkColor::Primary prop:download=download_file_name />
-
+                    // Built outside the view: the click handler captures the download URL and the
+                    // file metadata by value, which a <Show> children closure (must be a plain Fn)
+                    // cannot do. An Option child renders the button only when allowed.
+                    let remove_button = if can_remove {
+                        Some(view! {
                             <Button
                                 title=move || "".to_owned()
                                 label=move || t_string!(i18n, share_file_view_download_and_remove_file).to_owned()
@@ -202,6 +167,56 @@ pub fn ShareFileViewPage() -> impl IntoView {
                                 }
                                 disabled=move || removed.get()
                             />
+                        }
+                        .into_any())
+                    } else {
+                        None
+                    };
+
+                    view! {
+                        <section class="flex items-center justify-center rounded-2xl border border-line bg-surface p-6 shadow-panel"
+                            class:hidden=move || !is_image
+                        >
+                            <img class="max-h-[60dvh] max-w-full object-contain"
+                                src={format!("/{}?id={}&thumbnail=true", download_srv_name, id())}
+                                alt={alt_name.clone()}/>
+                        </section>
+
+                        <section class="flex min-h-0 h-[35dvh] flex-1 flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-panel md:h-[78dvh]"
+                            class:hidden=move || code_lang.read_untracked().is_empty()
+                        >
+                            <div class="flex h-12 shrink-0 items-center gap-2 px-4 text-xs font-semibold text-ink-muted">
+                                <span class="rounded-full bg-secondary px-2.5 py-1 uppercase text-secondary-ink">
+                                    {move || code_lang.get()}
+                                </span>
+                                <span class="truncate">{panel_name.clone()}</span>
+                                <span>{"\u{00b7}"}</span>
+                                <span>{size_text.clone()}</span>
+                                <Show when=move || text_loading.get()>
+                                    <svg class="animate-spin [animation-duration:500ms] h-3.5 w-3.5 shrink-0" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                                    </svg>
+                                    <span class="shrink-0">{t_string!(i18n, loading_progress)}</span>
+                                </Show>
+                            </div>
+                            <div class="min-h-0 flex-1">
+                                <CodeEditor
+                                    element_id="text-code-editor".to_owned()
+                                    class_name="h-full".to_owned()
+                                    lang=code_lang
+                                    value=text
+                                    set_value=set_text
+                                    read_only=true
+                                />
+                            </div>
+                        </section>
+
+                        <div class="flex flex-wrap items-center justify-center gap-2">
+                            <ButtonLink label=move || t_display!(i18n, share_file_view_download_file, file_name = file_name.to_owned()).to_string() href={dowload_url.to_owned()} button_width=ButtonLinkWidth::Auto
+                                color=move || ButtonLinkColor::Primary prop:download=download_file_name />
+
+                            {remove_button}
 
                         </div>
                     }

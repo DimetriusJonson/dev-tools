@@ -28,6 +28,8 @@ struct LocalShareEntry {
     data: ShareFileUploadData,
     /// `None` is kept forever (`always`); everything else has a deadline.
     expires_at: Option<Instant>,
+    /// Whether the uploader checked "Allow download and remove" on /share.
+    remove_on_download: bool,
 }
 
 impl LocalShareEntry {
@@ -57,6 +59,13 @@ pub async fn share_local_file_upload(request: Request) -> Result<impl IntoRespon
         .map(|value| normalize_retention(value))
         .unwrap_or(DEFAULT_RETENTION);
 
+    // The recipient may only remove the file when the uploader checked the matching
+    // checkbox on /share; anything else stays false.
+    let remove_on_download = params
+        .get("remove_on_download")
+        .and_then(|value| value.parse::<bool>().ok())
+        .unwrap_or(false);
+
     let prepared_data = share_file_prepare_for_upload(request, file_name, i32::MAX).await?;
 
     let mut local_db = LOCAL_SHARE_DB.lock().expect("Failed lock local share db");
@@ -64,7 +73,11 @@ pub async fn share_local_file_upload(request: Request) -> Result<impl IntoRespon
     let external_id = prepared_data.external_id.to_owned();
     local_db.insert(
         external_id.to_owned(),
-        LocalShareEntry { data: prepared_data, expires_at: expires_at_from_retention(retention) },
+        LocalShareEntry {
+            data: prepared_data,
+            expires_at: expires_at_from_retention(retention),
+            remove_on_download,
+        },
     );
 
     Ok((external_id.to_owned()).into_response())
@@ -83,6 +96,7 @@ pub fn share_local_file_info_data(external_id: &str) -> Result<ShareFileInfoDto,
             data.mime_type.to_owned(),
             is_image,
             data.file_data.len() as i32,
+            entry.remove_on_download,
         ))
     } else {
         Err(AppError::NotFound(format!("Not found file id={}!", external_id)))
@@ -107,6 +121,14 @@ pub async fn share_local_file_download(request: Request) -> Result<impl IntoResp
     let mut local_db = LOCAL_SHARE_DB.lock().expect("Failed lock local share db");
     evict_expired(&mut local_db);
     if let Some(entry) = local_db.get(external_id.to_owned()) {
+        // Removal is only allowed when the uploader checked the matching checkbox;
+        // a hand-built `remove=true` URL must not delete the file.
+        if remove && !entry.remove_on_download {
+            return Err(AppError::BadRequest(
+                "This file is not allowed to be removed after download".to_owned(),
+            ));
+        }
+
         let data = &entry.data;
         if thumbnail {
             let mut headers = HeaderMap::new();
@@ -176,6 +198,7 @@ mod tests {
                 file_name: String::new(),
             },
             expires_at: Some(Instant::now() - Duration::from_secs(1)),
+            remove_on_download: false,
         };
         assert!(entry.is_expired());
 
@@ -199,6 +222,7 @@ mod tests {
                 file_name: String::new(),
             },
             expires_at,
+            remove_on_download: false,
         };
         local_db.insert("old".to_owned(), make(Some(Instant::now() - Duration::from_secs(1))));
         local_db.insert("fresh".to_owned(), make(Some(Instant::now() + Duration::from_secs(60))));
