@@ -30,7 +30,11 @@ impl From<reqwest::Error> for AppError {
 }
 
 /// Renders `err` plus every entry of its `source()` chain, joined with ": ".
-fn error_chain_with_sources<E: std::error::Error>(err: &E) -> String {
+///
+/// Takes a `dyn std::error::Error` instead of a generic bound because
+/// `anyhow::Error` does not implement `std::error::Error`; callers deref it
+/// (`&*value`), while concrete types coerce via `&value`.
+fn error_chain_with_sources(err: &(dyn std::error::Error + '_)) -> String {
     let mut msg = err.to_string();
     let mut source = err.source();
     while let Some(cause) = source {
@@ -55,7 +59,9 @@ impl From<ParseBoolError> for AppError {
 
 impl From<anyhow::Error> for AppError {
     fn from(value: anyhow::Error) -> Self {
-        Self::SystemError(value.to_string())
+        // `anyhow::Error` does not implement `std::error::Error`, so deref it to
+        // the underlying `dyn StdError` to flatten the source chain.
+        Self::SystemError(error_chain_with_sources(&*value))
     }
 }
 
@@ -109,14 +115,14 @@ impl From<ImageError> for AppError {
 
 impl From<std::io::Error> for AppError {
     fn from(value: std::io::Error) -> Self {
-        Self::SystemError(value.to_string())
+        Self::SystemError(error_chain_with_sources(&value))
     }
 }
 
 #[cfg(feature = "db")]
 impl From<sqlx::Error> for AppError {
     fn from(value: sqlx::Error) -> Self {
-        Self::SystemError(value.to_string())
+        Self::SystemError(error_chain_with_sources(&value))
     }
 }
 
