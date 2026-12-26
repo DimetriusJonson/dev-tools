@@ -22,8 +22,23 @@ impl Display for AppError {
 
 impl From<reqwest::Error> for AppError {
     fn from(value: reqwest::Error) -> Self {
-        Self::SystemError(value.to_string())
+        // `reqwest::Error::to_string()` prints only the kind (e.g. "builder error")
+        // and hides the real cause in `source()`. Flatten the chain so the logged
+        // message in `into_response` is actionable.
+        Self::SystemError(error_chain_with_sources(&value))
     }
+}
+
+/// Renders `err` plus every entry of its `source()` chain, joined with ": ".
+fn error_chain_with_sources<E: std::error::Error>(err: &E) -> String {
+    let mut msg = err.to_string();
+    let mut source = err.source();
+    while let Some(cause) = source {
+        msg.push_str(": ");
+        msg.push_str(&cause.to_string());
+        source = cause.source();
+    }
+    msg
 }
 
 impl From<ParseIntError> for AppError {
@@ -145,5 +160,43 @@ impl IntoResponse for AppError {
         };
 
         (status, error_message).into_response()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::error::Error;
+    use std::fmt;
+
+    #[derive(Debug)]
+    struct Root;
+    impl fmt::Display for Root {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(f, "root cause")
+        }
+    }
+    impl Error for Root {}
+
+    #[derive(Debug)]
+    struct Mid(Root);
+    impl fmt::Display for Mid {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(f, "mid error")
+        }
+    }
+    impl Error for Mid {
+        fn source(&self) -> Option<&(dyn Error + 'static)> {
+            Some(&self.0)
+        }
+    }
+
+    #[test]
+    fn flattens_the_whole_source_chain() {
+        assert_eq!(super::error_chain_with_sources(&Mid(Root)), "mid error: root cause");
+    }
+
+    #[test]
+    fn no_source_yields_just_the_message() {
+        assert_eq!(super::error_chain_with_sources(&Root), "root cause");
     }
 }
