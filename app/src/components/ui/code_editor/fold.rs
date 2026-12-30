@@ -685,6 +685,27 @@ pub fn remove_view_range_doc(
     out
 }
 
+/// Replaces the view selection with `replacement` in the document text. The selection is
+/// mapped through the fold plan first, so replacing a marker row replaces the fold's source
+/// lines rather than breaking the view's marker structure. Returns the new document and the
+/// document UTF-16 offset immediately after the inserted replacement; the caller maps that
+/// offset back to the view with [`doc_to_view`] after [`EditorController::set_text`].
+pub fn replace_view_range_doc(
+    model: &TextModel,
+    folds: &[Fold],
+    start: usize,
+    end: usize,
+    replacement: &str,
+) -> (String, usize) {
+    let (from, to) = (start.min(end), end.max(start));
+    let caret_at = view_to_doc(model, folds, from);
+    let mut next = remove_view_range_doc(model, folds, from, to);
+    let byte = utf16_to_byte(&next, caret_at);
+    next.insert_str(byte, replacement);
+    let caret = (caret_at + replacement.encode_utf16().count()).min(next.encode_utf16().count());
+    (next, caret)
+}
+
 /// The closing tag of `line`'s fold — `</a>` — or `None` when the line carries no
 /// foldable opening construct. Self-closing tags on the line are skipped (they open no
 /// region), a tag whose `>` lands on a later line still names its fold, and a line whose
@@ -1783,6 +1804,41 @@ mod tests {
         // A cut starting inside the wide pair never splits it: it starts at the next
         // char boundary, so the pair stands and `x` goes.
         assert_eq!(remove_view_range_doc(&model, &folds, 1, 3), "\u{1F600}\n<g>\ny\n</g>");
+    }
+
+    #[test]
+    fn replace_view_range_doc_replaces_source_not_the_marker_view() {
+        let text = "<a>\nx\n</a>\ntail";
+        let model = TextModel::new(text);
+        let mut folds = compute(text, "xml");
+        folds[0].collapsed = true;
+        assert_eq!(project(&model, &folds).unwrap(), "\u{E000}\ntail");
+
+        // Selecting the marker and its break removes the whole source fold; the tab is
+        // inserted at the document start and the commit funnel accepts the new document.
+        let (next, caret) = replace_view_range_doc(&model, &folds, 0, 2, "\t");
+        assert_eq!(next, "\ttail");
+        assert_eq!(caret, 1);
+        let next_model = TextModel::new(&next);
+        let next_folds = compute_after_edit(&folds, text, &next, "xml");
+        let view =
+            project(&next_model, &next_folds).unwrap_or_else(|| next_model.text().to_owned());
+        assert_eq!(view, next);
+        assert_eq!(expand(&next_model, &next_folds, &view), Some(next.clone()));
+
+        // Selecting only the marker still removes the fold's source lines.
+        let (next, caret) = replace_view_range_doc(&model, &folds, 0, 1, "\t");
+        assert_eq!(next, "\t\ntail");
+        assert_eq!(caret, 1);
+    }
+
+    #[test]
+    fn replace_view_range_doc_handles_plain_text_and_reversed_ranges() {
+        let model = TextModel::new("abc");
+        let folds = compute("abc", "xml");
+        assert_eq!(replace_view_range_doc(&model, &folds, 1, 2, "\t"), ("a\tc".to_owned(), 2));
+        assert_eq!(replace_view_range_doc(&model, &folds, 2, 1, "\t"), ("a\tc".to_owned(), 2));
+        assert_eq!(replace_view_range_doc(&model, &folds, 1, 1, "\t"), ("a\tbc".to_owned(), 2));
     }
 
     #[test]

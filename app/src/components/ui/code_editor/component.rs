@@ -363,31 +363,39 @@ pub fn CodeEditor(
             } else if ev.key().as_str() == "Tab" && ev.shift_key() {
                 // Shift+Tab inserts a tab character instead of walking the focus
                 // backwards: the editor is a text surface and owes its user the tab key.
-                // The splice happens on the view (the DOM counts UTF-16 code units, the
-                // string counts bytes), the caret lands after the tab, and the synthetic
-                // `input` runs the same commit funnel a keystroke goes through.
+                // The replacement is mapped through the fold plan, so a selection across a
+                // marker replaces the fold's source lines instead of breaking the view. The
+                // caret lands after the tab, and the synthetic `input` runs the commit funnel.
                 if read_only || state.lock().unwrap().composing {
                     return; // a readonly surface takes no edit; mid-composition the IME stands
                 }
                 ev.prevent_default();
                 let Some(textarea) = textarea_ref.get_untracked() else { return };
-                let val = textarea.value();
-                let units = val.encode_utf16().count();
+                let units = textarea.value().encode_utf16().count();
                 let at = |off: Option<u32>| off.map(|v| (v as usize).min(units)).unwrap_or(units);
                 let (from, to) = (
                     at(textarea.selection_start().ok().flatten()),
                     at(textarea.selection_end().ok().flatten()),
                 );
                 let (from, to) = (from.min(to), from.max(to));
-                let next = format!(
-                    "{}\t{}",
-                    &val[..fold::utf16_to_byte(&val, from)],
-                    &val[fold::utf16_to_byte(&val, to)..],
-                );
-                let _ = textarea.set_value(&next);
-                let caret = (from + 1) as u32;
+                let (next, caret_doc) = {
+                    let state = state.lock().unwrap();
+                    fold::replace_view_range_doc(&state.model, &state.folds, from, to, "\t")
+                };
+                let scroll_top = textarea.scroll_top();
+                controller.set_text(&next);
+                let caret = {
+                    let state = state.lock().unwrap();
+                    let caret = fold::doc_to_view(&state.model, &state.folds, caret_doc);
+                    let projected = fold::project(&state.model, &state.folds)
+                        .unwrap_or_else(|| state.model.text().to_owned());
+                    caret.min(projected.encode_utf16().count()) as u32
+                };
                 let _ = textarea.set_selection_start(Some(caret));
                 let _ = textarea.set_selection_end(Some(caret));
+                let max_top = textarea.scroll_height().max(textarea.client_height())
+                    - textarea.client_height();
+                textarea.set_scroll_top(scroll_top.clamp(0, max_top));
                 if let Ok(input) = web_sys::Event::new("input") {
                     let _ = textarea.dispatch_event(&input);
                 }
@@ -455,15 +463,19 @@ pub fn CodeEditor(
     };
 
     // The textarea's value is the collapsed view: a copy or cut taken from it would
-    // carry the marker lines and drop the hidden lines. Both handlers always replace the
-    // clipboard content with the source text of the selection and cancel the default —
-    // even with nothing collapsed, where the view is the document: the browser's own
+    // carry the marker lines and drop the hidden lines. On a successful clipboard write,
+    // both handlers use the source text of the selection and cancel the default — even
+    // with nothing collapsed, where the view is the document: the browser's own
     // serialization must not reach the clipboard either, since a visual wrap could make
-    // it carry soft-wrap breaks.
+    // it carry soft-wrap breaks. A failed cut write cancels the native cut without
+    // deleting the selection.
     let on_copy = {
         let state = state.clone();
         move |ev: ClipboardEvent| {
             let Some(textarea) = textarea_ref.get_untracked() else { return };
+            if state.lock().unwrap().composing {
+                return; // the browser should copy the in-flight composition as-is
+            }
             let (Some(start), Some(end)) = (
                 textarea.selection_start().ok().flatten(),
                 textarea.selection_end().ok().flatten(),
@@ -478,7 +490,9 @@ pub fn CodeEditor(
                 fold::selection_text(&state.model, &state.folds, start as usize, end as usize)
             };
             if let Some(data) = ev.clipboard_data() {
-                let _ = data.set_data("text/plain", &doc);
+                if data.set_data("text/plain", &doc).is_err() {
+                    return; // leave the browser's default copy intact if writing failed
+                }
                 ev.prevent_default();
             }
         }
@@ -495,6 +509,9 @@ pub fn CodeEditor(
         let state = state.clone();
         let controller = controller.clone();
         move |ev: ClipboardEvent| {
+            if read_only || state.lock().unwrap().composing {
+                return; // a readonly surface takes no edit; mid-composition the IME stands
+            }
             let Some(textarea) = textarea_ref.get_untracked() else { return };
             let (Some(start), Some(end)) = (
                 textarea.selection_start().ok().flatten(),
@@ -517,8 +534,17 @@ pub fn CodeEditor(
                     ),
                 )
             };
-            let Some(data) = ev.clipboard_data() else { return };
-            let _ = data.set_data("text/plain", &doc);
+            let Some(data) = ev.clipboard_data() else {
+                // The native cut would delete the selection even without a clipboard write.
+                ev.prevent_default();
+                return;
+            };
+            if data.set_data("text/plain", &doc).is_err() {
+                // Cancel the native cut too: otherwise its default action deletes the
+                // selection even though the clipboard write failed.
+                ev.prevent_default();
+                return;
+            }
             ev.prevent_default();
             // The caret lands where a native cut puts it — at the start of the removed
             // range: the document offset the selection start pointed at, carried onto the
